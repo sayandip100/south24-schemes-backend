@@ -1,0 +1,45 @@
+# Admin reports and exports
+
+Base URL: `http://192.168.0.165:9000/api/admin/reports/`
+
+All endpoints are GET, require a logged-in ADMIN session with password change completed, and have no request body. React must send session cookies (`credentials: "include"`). GET requests do not need a CSRF header. Production requires HTTPS. Responses use Cache-Control: no-store.
+
+| URL after base | Purpose |
+| --- | --- |
+| `summary/` | Saved-report counts, missing parameter counts, department breakdown |
+| `entries/` | Paginated detailed reports across both modules |
+| `schemes/` | Scheme reports and historical indicator values |
+| `major-works/` | Major Works project reports and shared form values |
+| `export/?file_type=xlsx` | All matching reports in Excel |
+| `export/?file_type=csv` | All matching reports in CSV |
+| `schemes/export/?file_type=xlsx` | Scheme-only export (csv also supported) |
+| `major-works/export/?file_type=xlsx` | Major Works-only export (csv also supported) |
+
+## Filters
+
+Optional query parameters: `department_id`, `unit_id`, `scheme_id`, `project_id`, `period_id` (encrypted IDs obtained from the existing APIs), `module=SCHEMES|MAJOR_WORKS`, `category=CENTRAL|STATE`, `date_from=2026-12-01`, `date_to=2026-12-31`. Dates filter the saved entry's **as_of_date**, inclusively, rather than its creation timestamp. Invalid dates, unknown query parameters and plain numeric IDs return 400.
+
+Major Works can also filter `physical_status=<stored choice code>`. The imported shared form uses `physical_status` as its field key. For custom historical fields, pass `status_field_key=<key>`. Use the stored option value from the form metadata, rather than its display label. Scheme and Major Works filters cannot be combined. A filter inconsistent with the endpoint module returns 400.
+
+Examples:
+
+```text
+GET /api/admin/reports/schemes/?department_id=<encrypted-id>&category=STATE
+GET /api/admin/reports/entries/?period_id=<encrypted-id>&page=1
+GET /api/admin/reports/schemes/export/?file_type=xlsx&date_from=2026-12-01&date_to=2026-12-31
+GET /api/admin/reports/major-works/export/?file_type=csv&unit_id=<encrypted-id>
+```
+
+JSON reports paginate at 50 entries per page (`count`, `next`, `previous`, `results` within `data`). Export downloads contain **all filtered entries**, with no page parameter. File type defaults to xlsx. Use `file_type`, not DRF's reserved `format` parameter. This release supports CSV and XLSX only.
+
+## Response and file contents
+
+JSON success and error responses retain `{status_code, message, data}`. Each detailed report contains department/unit, scheme or project, period, historical form version, revision, creator/update metadata, and parameter labels, types, units, measurement basis and values. IDs are encrypted, including inside downloadable files. Missing values have `value: null` and `value_status: NOT_REPORTED`; zero, false and reported empty text remain reported values. SELECT parameters include stored value and display label. Historical inactive schemes remain available.
+
+Successful export responses are **binary file attachments**, not JSON envelopes. In Postman, log in using the same host and cookie jar, then use Send and Download (or save the response to a file). React should read the successful response as a Blob and use Content-Disposition for the filename; parse non-success responses as JSON. Authentication expiry and permissions still return normal JSON errors.
+
+CSV is UTF-8 with a BOM, one row per parameter, with entry metadata repeated. Entries with no fields still have a row. Text that could execute as a spreadsheet formula is prefixed with an apostrophe; typed negative numbers remain numeric. Excel has Overview, Entries and Parameter values sheets, automatically split if a sheet reaches its row limit. Formula-like text is stored as literal text, dates and booleans retain their types, and numbers exceeding 15 significant digits are stored as text to preserve precision. Text beyond Excel's 32,767 UTF-16-unit cell limit or containing unsupported XML control characters returns 400; CSV preserves that text.
+
+Reports read saved data directly, without caching user answers. Exports use temporary spooled files and a consistent PostgreSQL read snapshot. No permanent files, new entries, approvals, database migrations or indicator totals are created. Summary counts cover saved reports only: they are not a count of all configured departments/projects or a list of non-submitting users. Values with different units, periods or cumulative measurement bases are never summed automatically. With no saved entries, JSON reports and downloads are empty but valid.
+
+No new Django Admin interface is introduced. Routes live in `config/report_urls.py`; views, query services and export writers live in `reporting/report_views.py`, `report_services.py` and `report_exports.py`.

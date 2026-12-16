@@ -1,0 +1,207 @@
+import csv
+from datetime import date
+from decimal import Decimal
+import io
+
+from django.test import TestCase
+from openpyxl import load_workbook
+from rest_framework.test import APIClient
+
+from config.public_ids import decrypt_id, encrypt_id
+from dynamic_forms.models import FormField, FormVersion
+from .models import DataEntry, EntryValue, MajorWorkProject
+from . import test_data_entry_api as fixtures
+
+
+class ReportAPITests(TestCase):
+    @classmethod
+    def setUpTestData(cls):
+        fixtures.DataEntryAPITests.setUpTestData.__func__(cls)
+        cls.entry = DataEntry.objects.create(unit=cls.unit, scheme=cls.scheme, form_version=cls.version,
+            period=cls.period, as_of_date=date(2026, 12, 15), created_by=cls.officer, updated_by=cls.officer)
+        EntryValue.objects.create(entry=cls.entry, field=cls.count_field, integer_value=0)
+        EntryValue.objects.create(entry=cls.entry, field=cls.bool_field, boolean_value=False)
+        EntryValue.objects.create(entry=cls.entry, field=cls.amount_field, decimal_value=Decimal("12.2500"))
+        EntryValue.objects.create(entry=cls.entry, field=cls.text_field, text_value='=HYPERLINK("bad")\nBengali বাংলা, text')
+        cls.project = MajorWorkProject.objects.create(unit=cls.work_unit, created_by=cls.work_officer)
+        cls.work_entry = DataEntry.objects.create(unit=cls.work_unit, project=cls.project, form_version=cls.work_version,
+            period=cls.period, as_of_date=date(2026, 12, 16), created_by=cls.work_officer, updated_by=cls.work_officer)
+        EntryValue.objects.create(entry=cls.work_entry, field=cls.status_field, text_value="ONGOING")
+
+    def setUp(self):
+        self.client = APIClient()
+        self.client.force_authenticate(self.admin)
+
+    def get(self, path="entries/", params=None, status=200):
+        response = self.client.get("/api/admin/reports/" + path, params or {})
+        self.assertEqual(response.status_code, status, response.content)
+        body = response.json()
+        self.assertEqual(set(body), {"status_code", "message", "data"})
+        self.assertEqual(body["status_code"], status)
+        return body["data"]
+
+    def download(self, file_type, path="export/", params=None, accept=None):
+        response = self.client.get("/api/admin/reports/" + path, {"file_type": file_type, **(params or {})},
+            HTTP_ACCEPT=accept or "*/*")
+        self.assertEqual(response.status_code, 200)
+        self.assertEqual(response["Cache-Control"], "no-store")
+        self.assertIn("attachment", response["Content-Disposition"])
+        data = b"".join(response.streaming_content)
+        response.close()
+        return data
+
+    def test_summary_counts_without_join_inflation(self):
+        totals = self.get("summary/")["totals"]
+        self.assertEqual(totals["entry_count"], 2)
+        self.assertEqual(totals["expected_parameter_values"], 7)
+        self.assertEqual(totals["reported_parameter_values"], 5)
+        self.assertEqual(totals["not_reported_parameter_values"], 2)
+        self.assertEqual(totals["scheme_report_count"], 1)
+        self.assertEqual(totals["major_works_report_count"], 1)
+
+    def test_report_has_encrypted_ids_and_preserves_zero_false_missing(self):
+        row = self.get("schemes/")["results"][0]
+        self.assertEqual(decrypt_id(row["id"], "entry"), self.entry.pk)
+        self.assertEqual(decrypt_id(row["scheme_id"], "scheme"), self.scheme.pk)
+        fields = {p["key"]: p for p in row["parameters"]}
+        self.assertEqual(fields["farmers"]["value"], 0)
+        self.assertIs(fields["completed"]["value"], False)
+        self.assertEqual(fields["event_date"]["value_status"], "NOT_REPORTED")
+        self.assertIsNone(fields["event_date"]["value"])
+
+    def test_filters(self):
+        for name, resource, pk in [("department_id", "department", self.agri.pk), ("unit_id", "unit", self.unit.pk),
+                                    ("scheme_id", "scheme", self.scheme.pk), ("project_id", "project", self.project.pk)]:
+            self.assertEqual(self.get(params={name: encrypt_id(pk, resource)})["count"], 1)
+        self.assertEqual(self.get(params={"period_id": encrypt_id(self.period.pk, "period")})["count"], 2)
+        self.assertEqual(self.get(params={"date_from": "2026-12-16", "date_to": "2026-12-16"})["count"], 1)
+        self.assertEqual(self.get(params={"category": "STATE"})["count"], 1)
+        self.assertEqual(self.get("major-works/", {"physical_status": "ONGOING", "status_field_key": "status"})["count"], 1)
+        self.assertEqual(self.get("major-works/")["results"][0]["parameters"][1]["value_label"], "Work going on")
+
+    def test_invalid_filters(self):
+        for params in [{"unit_id": "1"}, {"date_from": "2026-12-20", "date_to": "2026-12-10"},
+                       {"scheme_id": encrypt_id(self.scheme.pk, "unit")}, {"unknown": "x"}]:
+            self.get(params=params, status=400)
+        self.get("schemes/", {"module": "MAJOR_WORKS"}, status=400)
+        self.get("major-works/", {"category": "STATE"}, status=400)
+        self.get("export/", {"file_type": "pdf"}, status=400)
+        self.get("export/", {"file_type": "csv", "page": 2}, status=400)
+
+    def test_permissions_and_password_change_gate(self):
+        for user in (self.officer, None):
+            self.client.force_authenticate(user)
+            self.get(status=403)
+            self.get("export/", {"file_type": "csv"}, status=403)
+        self.admin.must_change_password = True
+        self.admin.save(update_fields=["must_change_password"])
+        self.client.force_authenticate(self.admin)
+        self.get("summary/", status=403)
+        self.get("export/", {"file_type": "xlsx"}, status=403)
+
+    def test_csv_download_formula_guard_utf8_and_encrypted_ids(self):
+        data = self.download("csv", accept="text/csv")
+        self.assertTrue(data.startswith(b"\xef\xbb\xbf"))
+        rows = list(csv.DictReader(io.StringIO(data.decode("utf-8-sig"))))
+        self.assertEqual(len(rows), 7)
+        for row in rows:
+            self.assertTrue(row["id"].startswith("eid_"))
+            self.assertTrue(row["field_id"].startswith("eid_"))
+        text = next(row for row in rows if row["key"] == "remarks")
+        self.assertTrue(text["value"].startswith("'="))
+        self.assertIn("বাংলা, text", text["value"])
+        self.assertEqual(next(row for row in rows if row["key"] == "amount")["value"], "12.2500")
+
+    def test_xlsx_download_types_and_precision(self):
+        data = self.download("xlsx", accept="application/vnd.openxmlformats-officedocument.spreadsheetml.sheet")
+        workbook = load_workbook(io.BytesIO(data))
+        self.assertEqual(workbook.sheetnames, ["Overview", "Entries", "Parameter values"])
+        sheet = workbook["Parameter values"]
+        headers = [cell.value for cell in sheet[1]]
+        rows = [{key: cell for key, cell in zip(headers, row)} for row in list(sheet.rows)[1:]]
+        by_key = {row["key"].value: row for row in rows}
+        self.assertEqual(by_key["amount"]["value"].value, 12.25)
+        self.assertEqual(by_key["remarks"]["value"].data_type, "s")
+        self.assertTrue(by_key["remarks"]["value"].value.startswith("="))
+        self.assertIs(by_key["completed"]["value"].value, False)
+        self.assertEqual(by_key["farmers"]["value"].value, 0)
+        workbook.close()
+
+    def test_writer_preserves_large_decimal_and_integer_exactly(self):
+        from openpyxl import Workbook
+        from .report_exports import csv_cell, excel_cell
+        workbook = Workbook()
+        sheet = workbook.active
+        for value in (Decimal("1234567890123456.1234"), 9007199254740993):
+            cell = excel_cell(sheet, value)
+            self.assertEqual(cell.value, str(value))
+            self.assertEqual(cell.data_type, "s")
+            self.assertEqual(csv_cell(value), str(value))
+        workbook.close()
+
+    def test_date_value_remains_excel_date(self):
+        EntryValue.objects.create(entry=self.entry, field=self.date_field, date_value=date(2026, 12, 10))
+        workbook = load_workbook(io.BytesIO(self.download("xlsx", "schemes/export/")))
+        sheet = workbook["Parameter values"]
+        headers = [cell.value for cell in sheet[1]]
+        row = next(row for row in list(sheet.rows)[1:] if row[headers.index("key")].value == "event_date")
+        self.assertEqual(row[headers.index("value")].value.date(), date(2026, 12, 10))
+        workbook.close()
+
+    def test_json_pagination_and_full_export(self):
+        # A zero-field historical form makes a compact fixture for > one page.
+        from .models import ReportingPeriod
+        version = FormVersion.objects.create(template=self.template, version_number=3, status="DRAFT")
+        periods = [ReportingPeriod.objects.create(name=f"Period {i}", start_date=date(2026, 1, 1), end_date=date(2026, 12, 31)) for i in range(50)]
+        DataEntry.objects.bulk_create([DataEntry(unit=self.unit, scheme=self.scheme, form_version=version,
+            period=period, as_of_date=date(2026, 12, 15), created_by=self.officer, updated_by=self.officer) for period in periods])
+        first = self.get("schemes/")
+        self.assertEqual(first["count"], 51)
+        self.assertEqual(len(first["results"]), 50)
+        self.assertEqual(len(self.get("schemes/", {"page": 2})["results"]), 1)
+        rows = list(csv.DictReader(io.StringIO(self.download("csv", "schemes/export/").decode("utf-8-sig"))))
+        self.assertEqual(len({row["id"] for row in rows}), 51)
+
+    def test_export_module_filter_matches_json(self):
+        data = self.download("csv", "major-works/export/")
+        rows = list(csv.DictReader(io.StringIO(data.decode("utf-8-sig"))))
+        self.assertEqual(len(rows), 2)
+        self.assertEqual({row["module"] for row in rows}, {"MAJOR_WORKS"})
+
+    def test_empty_reports(self):
+        params = {"date_from": "2027-01-01"}
+        self.assertEqual(self.get(params=params)["count"], 0)
+        self.assertEqual(self.get("summary/", params)["totals"]["expected_parameter_values"], 0)
+        self.assertEqual(len(list(csv.reader(io.StringIO(self.download("csv", params=params).decode("utf-8-sig"))))), 1)
+        workbook = load_workbook(io.BytesIO(self.download("xlsx", params=params)))
+        self.assertEqual(workbook["Entries"].max_row, 1)
+        workbook.close()
+
+    def test_historical_fields_survive_new_version_and_inactive_scheme(self):
+        self.version.status = "RETIRED"
+        self.version.save(update_fields=["status"])
+        version = FormVersion.objects.create(template=self.template, version_number=2, status="ACTIVE")
+        FormField.objects.create(version=version, key="new_field", label="New label", data_type="TEXT")
+        self.scheme.is_active = False
+        self.scheme.save(update_fields=["is_active"])
+        row = self.get("schemes/")["results"][0]
+        self.assertEqual(row["version_number"], 1)
+        self.assertEqual(row["parameter_count"], 5)
+        self.assertNotIn("new_field", {p["key"] for p in row["parameters"]})
+
+    def test_foreign_version_answers_do_not_silently_disappear(self):
+        EntryValue.objects.create(entry=self.entry, field=self.other_field, integer_value=2)
+        self.get("schemes/", status=409)
+        self.get("export/", {"file_type": "csv"}, status=409)
+        self.assertEqual(self.get("summary/")["totals"]["unmatched_answer_count"], 1)
+
+    def test_excel_long_text_rejected_csv_preserves_it(self):
+        EntryValue.objects.filter(entry=self.entry, field=self.text_field).update(text_value="x" * 33000)
+        self.get("schemes/export/", {"file_type": "xlsx"}, status=400)
+        rows = list(csv.DictReader(io.StringIO(self.download("csv", "schemes/export/").decode("utf-8-sig"))))
+        self.assertEqual(len(next(row for row in rows if row["key"] == "remarks")["value"]), 33000)
+
+    def test_csv_negative_number_is_not_escaped(self):
+        EntryValue.objects.filter(entry=self.entry, field=self.amount_field).update(decimal_value=Decimal("-12.2500"))
+        rows = list(csv.DictReader(io.StringIO(self.download("csv", "schemes/export/").decode("utf-8-sig"))))
+        self.assertEqual(next(row for row in rows if row["key"] == "amount")["value"], "-12.2500")
