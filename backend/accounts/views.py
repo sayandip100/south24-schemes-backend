@@ -1,3 +1,4 @@
+from django.conf import settings
 from django.contrib.auth import authenticate, login, logout, update_session_auth_hash
 from django.middleware.csrf import get_token, rotate_token
 from django.utils.decorators import method_decorator
@@ -85,6 +86,7 @@ class CurrentUserView(APIView):
             "username": request.user.username,
             "role": request.user.role,
             "must_change_password": request.user.must_change_password,
+            "session_idle_timeout_seconds": settings.SESSION_COOKIE_AGE,
             "assignments": [
                 {
                     "unit_id": assignment.unit_id,
@@ -114,6 +116,19 @@ class PasswordChangeView(APIView):
         response = api_response("Password changed successfully", {
             "must_change_password": False,
             "csrfToken": get_token(request),
+        })
+        response["Cache-Control"] = "no-store"
+        return response
+
+
+class KeepAliveView(APIView):
+    # A CSRF-protected activity heartbeat; also available during password change.
+    permission_classes = [IsAuthenticated]
+
+    def post(self, request):
+        request.session.modified = True
+        response = api_response("Session renewed", {
+            "session_idle_timeout_seconds": settings.SESSION_COOKIE_AGE,
         })
         response["Cache-Control"] = "no-store"
         return response

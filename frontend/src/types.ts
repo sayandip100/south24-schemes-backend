@@ -22,6 +22,7 @@ export interface User {
   username: string;
   role: "ADMIN" | "USER";
   must_change_password: boolean;
+  session_idle_timeout_seconds?: number;
   assignments: Assignment[];
 }
 export type DataType =

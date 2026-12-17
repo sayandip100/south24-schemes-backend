@@ -66,7 +66,7 @@ Backend source, credentials, schema and stored records are not changed by instal
 
 ## Verification performed
 
-The frontend has 25 automated tests covering the API client, dynamic values and Redux authentication integration. A disposable in-memory Django backend was used for 49 HTTP checks through the Vite proxy: session/CSRF authentication, forced password change, assignments, form activation, scheme and Major Works entries, duplicate and revision conflicts, closed periods, permissions, logout and six CSV/XLSX export combinations. Real PostgreSQL and Redis data were not changed by these checks. Browser checks also covered login, the admin dashboard, account dialogs and draft parameter editing.
+The frontend has 32 automated tests covering the API client, dynamic values, Redux authentication and inactivity timing. A disposable in-memory Django backend was used for 49 HTTP checks through the Vite proxy: session/CSRF authentication, forced password change, assignments, form activation, scheme and Major Works entries, duplicate and revision conflicts, closed periods, permissions, logout and six CSV/XLSX export combinations. Real PostgreSQL and Redis data were not changed by these checks. Browser checks also covered login, the admin dashboard, account dialogs and draft parameter editing.
 
 `qa_django_server.py` and `qa_http_check.py` are optional development verification helpers. They require this backend checkout and its test settings, bind only to loopback, and must never be used as a production backend. Normal `npm run dev` uses Django on port 9000.
 
@@ -77,3 +77,11 @@ Redux Toolkit and React Redux manage the current user, role, assignments, initia
 TanStack Query continues to manage API data and query invalidation. Input and dialog state stays local to each page. Passwords, CSRF tokens and session cookies are not dispatched to Redux, and Redux state is not persisted to browser storage. Redux DevTools recording is disabled. Logout/session expiry clears the Redux profile and API cache; Django remains responsible for permissions and Redis caching.
 
 Redux setup follows the [official Redux quick start](https://redux.js.org/tutorials/quick-start).
+
+## Activity-based login expiry
+
+Login expires after 30 minutes without user interaction. Typing, clicks, mouse movement, touches and scrolling count as activity. The frontend sends a CSRF-protected `POST /api/auth/keepalive/` with an empty JSON body while work continues, at most once per minute. The heartbeat marks the Django session as modified, refreshing the existing PostgreSQL/Redis-backed expiry without replacing session authentication. `GET /api/auth/about/` supplies `session_idle_timeout_seconds` from Django's configured cookie age.
+
+An untouched page sends no activity heartbeats. The inactivity timer clears protected screens and Redux/query state and attempts server logout, even when a background query was running. Delayed timers are checked when a tab becomes visible; interaction does not revive a session whose inactivity deadline has passed. Activity is shared across tabs of the same origin with BroadcastChannel (no credentials are sent). Browsers without BroadcastChannel track activity per tab. Closing the browser still follows the existing browser-close cookie setting.
+
+Do not enable `SESSION_SAVE_EVERY_REQUEST` for this policy: passive/background reads must not extend login. Offline or suspended tabs cannot contact the server to renew or revoke a session; server expiry remains enforced, and the UI rechecks its deadline on return. A Django restart may be required if automatic reload is disabled. No database migration is needed.
