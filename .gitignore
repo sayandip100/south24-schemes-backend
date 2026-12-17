@@ -15,3 +15,7 @@ __pycache__/
 *credentials*.csv
 outputs/
 media/
+node_modules/
+dist/
+coverage/
+*.tsbuildinfo

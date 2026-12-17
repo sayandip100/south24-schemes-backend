@@ -1,0 +1,71 @@
+# South 24 Parganas React frontend
+
+React + TypeScript + Vite frontend for the existing Django Scheme Monitoring backend. The supplied PDF controls the orange/brown palette, compact workspace navigation, white form panels and register layouts. The existing backend controls roles, permissions, field definitions and reporting behavior. There are no simulated dashboard counts or browser-local substitutes for saved reports.
+
+## Run locally on Windows
+
+Use two terminals. In the first:
+
+```powershell
+Set-Location 'D:\south24-schemes\backend'
+..\.venv\Scripts\python.exe manage.py runserver 0.0.0.0:9000
+```
+
+Start your existing Redis-compatible Windows service as usual. PostgreSQL must also be running. In the second:
+
+```powershell
+Set-Location 'D:\south24-schemes\frontend'
+npm install
+npm run dev
+```
+
+Open **http://127.0.0.1:5173**. Use your existing issued account credentials. No default password is shipped. Use Node.js 22.12 or later (Node 22 LTS is suitable). Run `node --version` to check your installed version.
+
+The Vite `/api/` proxy forwards to Django on `http://127.0.0.1:9000`, preserving the browser Host. Browser requests remain same-origin; CSRF validation and session authentication stay enabled. No CORS wildcard or new cross-origin trust is required. Port 5173 is fixed; it fails clearly instead of moving to a different port. `.env.example` documents how to change the proxy target; it is a Vite server setting, not a browser secret.
+
+For LAN access, deliberately start `npm run dev -- --host 0.0.0.0` and open `http://192.168.0.165:5173`. Use the frontend URL consistently, rather than switching between IP addresses/localhost. Django must allow the frontend hostname in ALLOWED_HOSTS. The existing project already allows this LAN IP.
+
+## Redis and authentication
+
+Redis stays in Django: the configured cached_db session engine uses the sessions cache, and shared form metadata uses the backend cache. React never connects to Redis or receives its credentials. React Query keeps short-lived request state in memory, with zero persistence, no automatic mutation retries, and cache clearing on logout/session expiry. Entries and passwords are never written to localStorage or IndexedDB.
+
+Login fetches CSRF, sends username/password over the configured transport, preserves HttpOnly session cookies, and uses fresh CSRF tokens after login or password change. A pending first-login password change is enforced both by route guards and by Django. HTTPS is required in production. Do not replace the actual password with a client-side hash.
+
+## Implemented workflows
+
+- Login, logout, current account/assignments, voluntary and first-login password change.
+- Admin dashboard from report summaries and configuration counts.
+- Department/unit create, read, update, deactivate and reactivate.
+- Account create with optional initial assignment and generated/chosen password; account updates/deactivation; password reset and one-time credential display.
+- Assignment create/read/update/revoke with effective access shown.
+- Scheme create/read/update/deactivate; automatically created template opened separately for parameter setup.
+- Scheme/shared Major Works template management; draft creation/cloning/deletion, historical versions, activation, parameter create/read/update/delete/reorder, dropdown options and type-specific validation-rule controls.
+- Reporting-period creation/listing and closing/reopening.
+- Assigned scheme lists and form definitions; shared Major Works forms, project identity creation and assigned project register.
+- Entry creation, history-aware detail and revision-checked editing; typed INTEGER/DECIMAL/TEXT/DATE/SELECT/BOOLEAN inputs, missing values, zero/false, optional answer removal, and duplicate-entry links.
+- Admin report summaries, detailed scheme/Major Works reports, department/unit/period/date/category filters, optional status/project filters and CSV/XLSX attachment downloads.
+- Paginated registers, all-page option loading, responsive layouts, keyboard navigation, accessible native dialogs, loading/empty/error states and explicit confirmations for deactivation/revocation/configuration actions.
+
+The reference PDF's maps, fund allocation, payments, administrative subdivision/block roles, milestone arrays and CAPTCHA are not implemented because corresponding APIs are absent. No fake security code is placed on the login screen. ADMIN/USER and SCHEMES/MAJOR_WORKS remain the backend's actual roles/modules.
+
+Integer inputs are limited to JavaScript's exact safe-integer range to avoid silently changing entered values; Django remains authoritative for validation. Decimal amounts stay strings so monetary precision is preserved. Published parameter types/units/reporting bases cannot change meaning under the same key; use a new key in a cloned draft. Raw IDs never replace the encrypted API identifiers.
+
+## Checks and production build
+
+```powershell
+npm test
+npm run typecheck
+npm run build
+```
+
+`dist/` is the production output. `npm run preview` serves static build output only and does not provide the Django proxy. Production must serve the frontend and `/api/` behind the same HTTPS origin, with SPA fallback to `index.html` and `/api/` forwarded to Django. The development server is not a production host. Apply secure-cookie settings and normal Django production configuration when deploying.
+
+For fonts, the design requests DM Sans/Manrope from Google Fonts with local Segoe UI/Arial fallbacks. Remove the CSS import or self-host approved fonts if the deployment must make no third-party font requests. No government emblem is fabricated; the supplied Landmark icon is a neutral interface mark and can be replaced with an approved official asset.
+
+Backend source, credentials, schema and stored records are not changed by installing this frontend. Running real create/update/delete actions in the UI changes backend data only after the logged-in user performs the operation.
+
+## Verification performed
+
+The frontend has 20 automated API-client and dynamic-value tests. A disposable in-memory Django backend was used for 49 HTTP checks through the Vite proxy: session/CSRF authentication, forced password change, assignments, form activation, scheme and Major Works entries, duplicate and revision conflicts, closed periods, permissions, logout and six CSV/XLSX export combinations. Real PostgreSQL and Redis data were not changed by these checks. Browser checks also covered login, the admin dashboard, account dialogs and draft parameter editing.
+
+`qa_django_server.py` and `qa_http_check.py` are optional development verification helpers. They require this backend checkout and its test settings, bind only to loopback, and must never be used as a production backend. Normal `npm run dev` uses Django on port 9000.

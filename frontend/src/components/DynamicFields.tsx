@@ -1,0 +1,166 @@
+import type { Field, Row } from "../types";
+import { FieldLabel } from "./ui";
+
+export const basisLabel: Record<string, string> = {
+  UNSPECIFIED: "Reporting basis not specified",
+  PERIOD: "During the reporting period",
+  CUMULATIVE: "Cumulative to date",
+  SNAPSHOT: "Position as of the reporting date",
+};
+export function buildAnswers(fields: Field[], values: Row, patch = false) {
+  const answers: { field_id: string; value: unknown }[] = [];
+  for (const field of fields) {
+    if (!Object.prototype.hasOwnProperty.call(values, field.id)) {
+      if (!patch && field.required)
+        throw new Error(`${field.label} is required.`);
+      continue;
+    }
+    let value = values[field.id];
+    if (
+      value === undefined ||
+      value === null ||
+      (value === "" && field.data_type !== "TEXT")
+    ) {
+      if (field.required) throw new Error(`${field.label} is required.`);
+      if (patch) answers.push({ field_id: field.id, value: null });
+      continue;
+    }
+    if (field.data_type === "INTEGER") {
+      if (
+        !/^-?\d+$/.test(String(value)) ||
+        !Number.isSafeInteger(Number(value))
+      )
+        throw new Error(
+          `${field.label} must be a whole number within the supported precise input range.`,
+        );
+      value = Number(value);
+    }
+    if (field.data_type === "DECIMAL") {
+      if (!/^-?(?:\d+)(?:\.\d+)?$/.test(String(value)))
+        throw new Error(`${field.label} must be a decimal number.`);
+      const decimals = String(value).split(".")[1]?.length || 0;
+      if (decimals > (field.validation_rules.decimal_places ?? 4))
+        throw new Error(`${field.label} has too many decimal places.`);
+      value = String(value); // Never round decimal amounts through a JS float.
+    }
+    if (field.data_type === "BOOLEAN") {
+      if (
+        value !== true &&
+        value !== false &&
+        value !== "true" &&
+        value !== "false"
+      )
+        throw new Error(`Choose Yes or No for ${field.label}.`);
+      value = value === true || value === "true";
+    }
+    answers.push({ field_id: field.id, value });
+  }
+  return answers;
+}
+export function DynamicFields({
+  fields,
+  values,
+  onChange,
+  disabled = false,
+}: {
+  fields: Field[];
+  values: Row;
+  onChange: (id: string, value: unknown) => void;
+  disabled?: boolean;
+}) {
+  return (
+    <div className="form-grid dynamic-fields">
+      {fields.map((field) => {
+        const rules = field.validation_rules || {};
+        const value = values[field.id];
+        const common = {
+          disabled,
+          required: field.required,
+          id: `field-${field.id}`,
+          "aria-describedby": `hint-${field.id}`,
+        };
+        let input;
+        if (field.data_type === "BOOLEAN")
+          input = (
+            <select
+              {...common}
+              value={value === undefined || value === null ? "" : String(value)}
+              onChange={(e) => onChange(field.id, e.target.value)}
+            >
+              <option value="">Choose an option</option>
+              <option value="true">Yes</option>
+              <option value="false">No</option>
+            </select>
+          );
+        else if (field.data_type === "SELECT")
+          input = (
+            <select
+              {...common}
+              value={value ?? ""}
+              onChange={(e) => onChange(field.id, e.target.value)}
+            >
+              <option value="">Select an option</option>
+              {field.options.map((option) => (
+                <option key={option.value} value={option.value}>
+                  {option.label}
+                </option>
+              ))}
+            </select>
+          );
+        else if (field.data_type === "TEXT")
+          input = (
+            <textarea
+              {...common}
+              rows={3}
+              value={value ?? ""}
+              minLength={rules.min_length}
+              maxLength={rules.max_length}
+              onChange={(e) => onChange(field.id, e.target.value)}
+            />
+          );
+        else if (field.data_type === "DECIMAL")
+          input = (
+            <input
+              {...common}
+              type="text"
+              inputMode="decimal"
+              value={value ?? ""}
+              placeholder="0.00"
+              onChange={(e) => onChange(field.id, e.target.value)}
+            />
+          );
+        else
+          input = (
+            <input
+              {...common}
+              type={field.data_type === "DATE" ? "date" : "number"}
+              step={field.data_type === "INTEGER" ? "1" : undefined}
+              min={rules.min_date ?? rules.min}
+              max={rules.max_date ?? rules.max}
+              value={value ?? ""}
+              onChange={(e) => onChange(field.id, e.target.value)}
+            />
+          );
+        return (
+          <FieldLabel
+            key={field.id}
+            label={field.label}
+            required={field.required}
+            className={field.data_type === "TEXT" ? "span-two" : ""}
+          >
+            {input}
+            <small id={`hint-${field.id}`}>
+              {[
+                field.unit,
+                basisLabel[field.measurement_basis],
+                field.help_text,
+              ]
+                .filter(Boolean)
+                .join(" · ")}
+            </small>
+          </FieldLabel>
+        );
+      })}
+    </div>
+  );
+}
