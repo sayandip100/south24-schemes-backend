@@ -1,62 +1,42 @@
-import {
-  createContext,
-  useContext,
-  useEffect,
-  useState,
-  type ReactNode,
-} from "react";
+import { useEffect, type ReactNode } from "react";
 import { useQueryClient } from "@tanstack/react-query";
 import { api, ApiError, clearCSRF } from "./api";
 import type { User } from "./types";
+import { useAppDispatch, useAppSelector } from "./store/hooks";
+import {
+  sessionReceived,
+  sessionChecked,
+  connectionFailed,
+  passwordChangeRequired,
+  sessionCleared,
+} from "./store/authSlice";
 
-interface AuthContextValue {
-  user: User | null;
-  loading: boolean;
-  connectionError: string;
-  login: (username: string, password: string) => Promise<void>;
-  logout: () => Promise<void>;
-  refresh: () => Promise<User>;
-  changePassword: (
-    current: string,
-    next: string,
-    confirm: string,
-  ) => Promise<void>;
-}
-const AuthContext = createContext<AuthContextValue | null>(null);
 export function AuthProvider({ children }: { children: ReactNode }) {
-  const [user, setUser] = useState<User | null>(null);
-  const [loading, setLoading] = useState(true);
-  const [connectionError, setConnectionError] = useState("");
+  const dispatch = useAppDispatch();
   const cache = useQueryClient();
-  async function refresh() {
-    const result = await api<User>("/api/auth/about/");
-    setUser(result);
-    return result;
-  }
   useEffect(() => {
     const controller = new AbortController();
     api<User>("/api/auth/about/", { signal: controller.signal })
-      .then(setUser)
+      .then((user) => {
+        if (!controller.signal.aborted) dispatch(sessionReceived(user));
+      })
       .catch((error) => {
         if (
           (error as Error).name !== "AbortError" &&
           (!(error instanceof ApiError) || ![401, 403].includes(error.status))
         )
-          setConnectionError((error as Error).message);
+          dispatch(connectionFailed((error as Error).message));
       })
       .finally(() => {
-        if (!controller.signal.aborted) setLoading(false);
+        if (!controller.signal.aborted) dispatch(sessionChecked());
       });
     const expired = () => {
-      setUser(null);
+      dispatch(sessionCleared());
       clearCSRF();
       void cache.cancelQueries();
       cache.clear();
     };
-    const required = () =>
-      setUser((current) =>
-        current ? { ...current, must_change_password: true } : current,
-      );
+    const required = () => dispatch(passwordChangeRequired());
     window.addEventListener("auth:expired", expired);
     window.addEventListener("auth:password-required", required);
     return () => {
@@ -64,7 +44,23 @@ export function AuthProvider({ children }: { children: ReactNode }) {
       window.removeEventListener("auth:expired", expired);
       window.removeEventListener("auth:password-required", required);
     };
-  }, [cache]);
+  }, [cache, dispatch]);
+  return <>{children}</>;
+}
+
+// Existing page components subscribe to Redux through this shared hook.
+// Passwords are passed directly to the API, never dispatched or persisted.
+export function useAuth() {
+  const { user, loading, connectionError } = useAppSelector(
+    (state) => state.auth,
+  );
+  const dispatch = useAppDispatch();
+  const cache = useQueryClient();
+  async function refresh() {
+    const result = await api<User>("/api/auth/about/");
+    dispatch(sessionReceived(result));
+    return result;
+  }
   async function login(username: string, password: string) {
     await cache.cancelQueries();
     cache.clear();
@@ -73,14 +69,13 @@ export function AuthProvider({ children }: { children: ReactNode }) {
       body: { username, password },
     });
     await refresh();
-    setConnectionError("");
   }
   async function logout() {
     await api("/api/auth/logout/", { method: "POST", body: {} });
     await cache.cancelQueries();
     cache.clear();
     clearCSRF();
-    setUser(null);
+    dispatch(sessionCleared());
   }
   async function changePassword(
     current: string,
@@ -98,24 +93,13 @@ export function AuthProvider({ children }: { children: ReactNode }) {
     await refresh();
     await cache.invalidateQueries();
   }
-  return (
-    <AuthContext.Provider
-      value={{
-        user,
-        loading,
-        connectionError,
-        login,
-        logout,
-        refresh,
-        changePassword,
-      }}
-    >
-      {children}
-    </AuthContext.Provider>
-  );
-}
-export function useAuth() {
-  const value = useContext(AuthContext);
-  if (!value) throw new Error("AuthProvider is missing");
-  return value;
+  return {
+    user,
+    loading,
+    connectionError,
+    login,
+    logout,
+    refresh,
+    changePassword,
+  };
 }

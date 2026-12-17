@@ -1,6 +1,6 @@
 # South 24 Parganas React frontend
 
-React + TypeScript + Vite frontend for the existing Django Scheme Monitoring backend. The supplied PDF controls the orange/brown palette, compact workspace navigation, white form panels and register layouts. The existing backend controls roles, permissions, field definitions and reporting behavior. There are no simulated dashboard counts or browser-local substitutes for saved reports.
+React + TypeScript + Vite + Redux Toolkit frontend for the existing Django Scheme Monitoring backend. The supplied PDF controls the orange/brown palette, compact workspace navigation, white form panels and register layouts. The existing backend controls roles, permissions, field definitions and reporting behavior. There are no simulated dashboard counts or browser-local substitutes for saved reports.
 
 ## Run locally on Windows
 
@@ -66,6 +66,14 @@ Backend source, credentials, schema and stored records are not changed by instal
 
 ## Verification performed
 
-The frontend has 20 automated API-client and dynamic-value tests. A disposable in-memory Django backend was used for 49 HTTP checks through the Vite proxy: session/CSRF authentication, forced password change, assignments, form activation, scheme and Major Works entries, duplicate and revision conflicts, closed periods, permissions, logout and six CSV/XLSX export combinations. Real PostgreSQL and Redis data were not changed by these checks. Browser checks also covered login, the admin dashboard, account dialogs and draft parameter editing.
+The frontend has 25 automated tests covering the API client, dynamic values and Redux authentication integration. A disposable in-memory Django backend was used for 49 HTTP checks through the Vite proxy: session/CSRF authentication, forced password change, assignments, form activation, scheme and Major Works entries, duplicate and revision conflicts, closed periods, permissions, logout and six CSV/XLSX export combinations. Real PostgreSQL and Redis data were not changed by these checks. Browser checks also covered login, the admin dashboard, account dialogs and draft parameter editing.
 
 `qa_django_server.py` and `qa_http_check.py` are optional development verification helpers. They require this backend checkout and its test settings, bind only to loopback, and must never be used as a production backend. Normal `npm run dev` uses Django on port 9000.
+
+## Redux state management
+
+Redux Toolkit and React Redux manage the current user, role, assignments, initial session loading, connection errors and forced password-change flag. The application is wrapped in Redux Provider in `src/main.tsx`; the store and typed hooks are in `src/store/`. `src/auth.tsx` restores the Django session and provides existing pages with Redux-backed authentication methods. The former authentication Context has been removed.
+
+TanStack Query continues to manage API data and query invalidation. Input and dialog state stays local to each page. Passwords, CSRF tokens and session cookies are not dispatched to Redux, and Redux state is not persisted to browser storage. Redux DevTools recording is disabled. Logout/session expiry clears the Redux profile and API cache; Django remains responsible for permissions and Redis caching.
+
+Redux setup follows the [official Redux quick start](https://redux.js.org/tutorials/quick-start).
