@@ -131,7 +131,7 @@ class ProjectListCreateView(UserAPIView):
         require_module(request.user, "MAJOR_WORKS")
         payload = validated(ProjectCreateSerializer, request.data)
         unit = resolve_unit(request.user, "MAJOR_WORKS", payload.get("unit_id"))
-        project = MajorWorkProject.objects.create(unit=unit, created_by=request.user)
+        project = MajorWorkProject.objects.create(unit=unit, name=payload["name"], created_by=request.user)
         return api_response("Project created successfully", project_data(project), status_code=201)
 
 

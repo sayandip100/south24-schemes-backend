@@ -58,7 +58,7 @@ Do not send `created_by`, role, approval status, or a department ID.
 ## Major Works account workflow
 
 1. GET `my/major-works/form/` for the shared form.
-2. POST `my/major-works/projects/` with `{}` to create a project identity.
+2. POST `my/major-works/projects/` with `{"name": "Canal renovation"}` to create a named project. A nonblank name (maximum 255 characters) is required. Include `unit_id` when the account has multiple Major Works unit assignments. Project list/create/detail responses include `name` alongside encrypted `id`. Existing projects retain their IDs and reporting history.
    Include `unit_id` only if the account has multiple eligible unit assignments.
 3. POST `my/entries/` with `project_id` instead of `scheme_id`, the shared
    `form_version_id`, an open `period_id`, `as_of_date`, and dynamic field values.

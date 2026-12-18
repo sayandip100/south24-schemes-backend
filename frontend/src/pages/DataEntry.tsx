@@ -19,6 +19,7 @@ import {
   FieldLabel,
   formatDate,
   Loading,
+  Modal,
   Notice,
   PageHeading,
   Pagination,
@@ -59,6 +60,9 @@ export function DataEntryPage({
   const [values, setValues] = useState<Row>({});
   const [busy, setBusy] = useState(false);
   const [creating, setCreating] = useState(false);
+  const [newProjectOpen, setNewProjectOpen] = useState(false);
+  const [newProjectName, setNewProjectName] = useState("");
+  const [projectError, setProjectError] = useState<unknown>();
   const [error, setError] = useState<unknown>();
   const [success, setSuccess] = useState("");
   const periods = useQuery({
@@ -123,21 +127,32 @@ export function DataEntryPage({
         description="Ask the administrator to assign your account to the appropriate department or Major Works unit."
       />
     );
-  async function createProject() {
+  async function createProject(event: FormEvent) {
+    event.preventDefault();
+    if (creating) return;
+    const name = newProjectName.trim();
+    if (!name) {
+      setProjectError(new Error("Enter a project name."));
+      return;
+    }
     setCreating(true);
-    setError(undefined);
+    setProjectError(undefined);
     try {
       const created = await api<Row>("/api/my/major-works/projects/", {
         method: "POST",
-        body: { unit_id: unit },
+        body: { unit_id: unit, name },
       });
       await cache.invalidateQueries({ queryKey: ["my-project-options"] });
       setProject(created.id);
+      setValues({});
+      setNewProjectOpen(false);
+      setNewProjectName("");
+      await cache.invalidateQueries({ queryKey: ["my-projects"] });
       setSuccess(
-        "Project identity created. Complete the shared form and save its report.",
+        `Project “${created.name}” created. Complete the shared form and save its report.`,
       );
     } catch (error) {
-      setError(error);
+      setProjectError(error);
     } finally {
       setCreating(false);
     }
@@ -283,7 +298,10 @@ export function DataEntryPage({
                       rows={projects.data?.filter(
                         (item) => item.unit_id === unit && item.is_active,
                       )}
-                      label={(row) => `Project ${row.reference_code}`}
+                      label={(row) =>
+                        row.name ||
+                        `Unnamed project · ${String(row.reference_code).slice(0, 8)}`
+                      }
                       empty="Select an existing project"
                     />
                   </select>
@@ -291,7 +309,11 @@ export function DataEntryPage({
                     variant="secondary"
                     loading={creating}
                     disabled={!unit}
-                    onClick={createProject}
+                    onClick={() => {
+                      setNewProjectName("");
+                      setProjectError(undefined);
+                      setNewProjectOpen(true);
+                    }}
                   >
                     <Plus size={16} />
                     New project
@@ -431,6 +453,45 @@ export function DataEntryPage({
           </div>
         </Panel>
       </form>
+      {newProjectOpen && (
+        <Modal
+          title="New project"
+          onClose={() => {
+            if (!creating) setNewProjectOpen(false);
+          }}
+        >
+          <form onSubmit={createProject}>
+            <p className="muted">
+              Create a separate work under{" "}
+              {selectedAssignment?.unit_name || "your reporting unit"}. Use an
+              existing project when updating the same work.
+            </p>
+            <FieldLabel label="Project name" required>
+              <input
+                autoFocus
+                required
+                maxLength={255}
+                value={newProjectName}
+                placeholder="For example, Canal renovation"
+                onChange={(event) => setNewProjectName(event.target.value)}
+              />
+            </FieldLabel>
+            <ErrorNotice error={projectError} />
+            <div className="form-actions">
+              <Button type="submit" loading={creating}>
+                Create project
+              </Button>
+              <Button
+                variant="secondary"
+                disabled={creating}
+                onClick={() => setNewProjectOpen(false)}
+              >
+                Cancel
+              </Button>
+            </div>
+          </form>
+        </Modal>
+      )}
     </>
   );
 }
@@ -795,7 +856,7 @@ export function ProjectsPage() {
               <table>
                 <thead>
                   <tr>
-                    <th>Project reference</th>
+                    <th>Project name</th>
                     <th>Unit</th>
                     <th>Created</th>
                     <th>Status</th>
@@ -805,8 +866,9 @@ export function ProjectsPage() {
                 <tbody>
                   {projects.data.results.map((project) => (
                     <tr key={project.id}>
-                      <td className="mono break-word">
-                        {project.reference_code}
+                      <td className="break-word">
+                        {project.name ||
+                          `Unnamed project · ${String(project.reference_code).slice(0, 8)}`}
                       </td>
                       <td>
                         {user?.assignments.find(

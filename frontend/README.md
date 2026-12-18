@@ -85,3 +85,7 @@ Login expires after 30 minutes without user interaction. Typing, clicks, mouse m
 An untouched page sends no activity heartbeats. The inactivity timer clears protected screens and Redux/query state and attempts server logout, even when a background query was running. Delayed timers are checked when a tab becomes visible; interaction does not revive a session whose inactivity deadline has passed. Activity is shared across tabs of the same origin with BroadcastChannel (no credentials are sent). Browsers without BroadcastChannel track activity per tab. Closing the browser still follows the existing browser-close cookie setting.
 
 Do not enable `SESSION_SAVE_EVERY_REQUEST` for this policy: passive/background reads must not extend login. Offline or suspended tabs cannot contact the server to renew or revoke a session; server expiry remains enforced, and the UI rechecks its deadline on return. A Django restart may be required if automatic reload is disabled. No database migration is needed.
+
+## Named Major Works projects
+
+New project opens a name dialog. Create project saves a required name (up to 255 characters) with the assigned unit, then selects the new project. Cancel writes nothing. The project dropdown and register show the saved name; encrypted IDs remain internal API values. Older unnamed projects remain accessible with an unnamed-project reference fallback. Reporting descriptions and progress continue to use the dynamic form. Apply `python manage.py migrate reporting` after pulling this change before starting the updated frontend.

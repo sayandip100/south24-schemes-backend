@@ -86,7 +86,7 @@ assert updated["revision"] == 2
 user.request(f"/api/my/entries/{saved['id']}/", "PATCH", {"revision": 1, "values": []}, 409)
 user.request("/api/admin/accounts/", status=403)
 admin.request("/api/admin/assignments/", "POST", {"user_id": account["account"]["id"], "unit_id": unit["id"], "module": "MAJOR_WORKS"}, 201)
-project = user.request("/api/my/major-works/projects/", "POST", {"unit_id": unit["id"]}, 201)
+project = user.request("/api/my/major-works/projects/", "POST", {"unit_id": unit["id"], "name": "QA named works project"}, 201)
 assert user.request(f"/api/my/major-works/projects/{project['id']}/")["id"] == project["id"]
 work_form = user.request("/api/my/major-works/form/")
 work_fields = {field["key"]: field["id"] for field in work_form["fields"]}

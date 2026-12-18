@@ -40,6 +40,7 @@ class EntryUpdateSerializer(StrictSerializer):
 
 
 class ProjectCreateSerializer(StrictSerializer):
+    name = serializers.CharField(max_length=255, allow_blank=False, trim_whitespace=True)
     unit_id = EncryptedIDField("unit", required=False)
 
 

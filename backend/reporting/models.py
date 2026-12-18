@@ -28,6 +28,7 @@ class ReportingPeriod(models.Model):
 
 
 class MajorWorkProject(models.Model):
+    name = models.CharField(max_length=255, blank=True, default="")
     reference_code = models.UUIDField(
         default=uuid.uuid4,
         unique=True,
@@ -56,7 +57,7 @@ class MajorWorkProject(models.Model):
         ]
 
     def __str__(self):
-        return str(self.reference_code)
+        return self.name or str(self.reference_code)
 
 
 class DataEntry(models.Model):

@@ -186,7 +186,7 @@ class DataEntryAPITests(TestCase):
 
     def test_major_works_project_and_entry_with_unit_isolation(self):
         self.client.force_authenticate(self.work_officer)
-        project = self.body(self.client.post("/api/my/major-works/projects/", {}, format="json"), 201)
+        project = self.body(self.client.post("/api/my/major-works/projects/", {"name": "Road renovation"}, format="json"), 201)
         self.assertEqual(project["unit_id"], self.work_unit.pk)
         payload = {
             "project_id": project["id"], "form_version_id": self.work_version.pk,
@@ -202,7 +202,7 @@ class DataEntryAPITests(TestCase):
 
     def test_dropdown_rejects_unknown_options(self):
         self.client.force_authenticate(self.work_officer)
-        project = self.body(self.client.post("/api/my/major-works/projects/", {}, format="json"), 201)
+        project = self.body(self.client.post("/api/my/major-works/projects/", {"name": "Road renovation"}, format="json"), 201)
         payload = {"project_id": project["id"], "form_version_id": self.work_version.pk, "period_id": self.period.pk, "as_of_date": "2026-12-15", "values": [{"field_id": self.description_field.pk, "value": "A project"}, {"field_id": self.status_field.pk, "value": "INVALID"}]}
         self.body(self.client.post("/api/my/entries/", payload, format="json"), 400)
         self.assertEqual(DataEntry.objects.count(), 0)

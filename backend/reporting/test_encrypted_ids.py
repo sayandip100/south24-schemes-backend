@@ -113,7 +113,7 @@ class EncryptedIDAPITests(TestCase):
 
     def test_major_works_project_ids_round_trip(self):
         self.client.force_authenticate(self.work_officer)
-        project_response = self.client.post("/api/my/major-works/projects/", {}, format="json")
+        project_response = self.client.post("/api/my/major-works/projects/", {"name": "Road renovation"}, format="json")
         self.assertEqual(project_response.status_code, 201)
         project = project_response.json()["data"]
         self.assertIsInstance(project["id"], str)

@@ -150,7 +150,7 @@ def entry_data(entry):
 
 def project_data(project):
     return {
-        "id": project.pk, "reference_code": str(project.reference_code),
+        "id": project.pk, "name": project.name, "reference_code": str(project.reference_code),
         "unit_id": project.unit_id, "is_active": project.is_active,
         "created_at": project.created_at,
     }
