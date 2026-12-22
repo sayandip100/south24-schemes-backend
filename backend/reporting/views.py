@@ -227,4 +227,8 @@ class AdminPeriodDetailView(AdminAPIView):
 class AdminEntryListView(AdminAPIView):
     def get(self, request):
         entries = DataEntry.objects.select_related("period", "form_version__template").prefetch_related("values__field")
-        return paginated(request, filter_entries(entries, request.query_params), entry_data, "Saved entries retrieved successfully")
+        from .report_serializers import ReportFilterSerializer
+        from .report_services import filtered_entries
+        filters = validated(ReportFilterSerializer, request.query_params)
+        entries = entries.filter(pk__in=filtered_entries(filters).values("pk"))
+        return paginated(request, entries, entry_data, "Saved entries retrieved successfully")

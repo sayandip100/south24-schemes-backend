@@ -119,6 +119,41 @@ def entry_report(entry):
     }
 
 
+def physical_status_breakdown(entries, filters):
+    """Count one saved status per Major Works report using its historical form."""
+    works = entries.filter(project__isnull=False)
+    keys = [filters["status_field_key"]] if filters.get("status_field_key") else ["physical_status", "status"]
+    fields = FormField.objects.filter(
+        version_id__in=works.values("form_version_id"), key__in=keys, data_type="SELECT",
+    ).values("id", "version_id", "key", "options")
+    # Prefer the canonical field if an older form also contains a generic status.
+    by_version = {}
+    for field in sorted(fields, key=lambda field: (keys.index(field["key"]), field["id"])):
+        by_version.setdefault(field["version_id"], field)
+    definitions = {field["id"]: field for field in by_version.values()}
+    answers = EntryValue.objects.filter(
+        entry__in=works, field_id__in=definitions,
+        field__version_id=F("entry__form_version_id"),
+    ).exclude(text_value__isnull=True).exclude(text_value="").order_by().values(
+        "field_id", "text_value",
+    ).annotate(report_count=Count("entry_id", distinct=True))
+    buckets = {}
+    reported = 0
+    for answer in answers:
+        value = answer["text_value"]
+        options = definitions[answer["field_id"]]["options"]
+        label = next((option.get("label") for option in options if option.get("value") == value), None) or value
+        # Retain historical labels when the same stored value was renamed.
+        bucket = buckets.setdefault((value, label), {"status": value, "label": label, "report_count": 0})
+        bucket["report_count"] += answer["report_count"]
+        reported += answer["report_count"]
+    missing = works.count() - reported
+    rows = sorted(buckets.values(), key=lambda row: (row["label"], row["status"]))
+    if missing:
+        rows.append({"status": "NOT_REPORTED", "label": "Not reported", "report_count": missing})
+    return rows
+
+
 def summary(entries, filters):
     totals = entries.aggregate(
         entry_count=Count("pk"), department_count=Count("unit__department_id", distinct=True),
@@ -145,6 +180,19 @@ def summary(entries, filters):
             "department_id": row["unit__department_id"], "department_name": row["unit__department__name"],
             **{key: row[key] for key in ("report_count", "unit_count", "scheme_count", "projects_with_reports")},
         } for row in grouped],
+        "by_scheme": [{
+            "scheme_id": row["scheme_id"], "scheme_name": row["scheme__name"],
+            "scheme_code": row["scheme__code"], "report_count": row["report_count"],
+        } for row in entries.filter(scheme__isnull=False).order_by().values(
+            "scheme_id", "scheme__name", "scheme__code",
+        ).annotate(report_count=Count("pk")).order_by("-report_count", "scheme__name", "scheme_id")],
+        "by_period": [{
+            "period_id": row["period_id"], "period_name": row["period__name"],
+            "report_count": row["report_count"],
+        } for row in entries.order_by().values(
+            "period_id", "period__name", "period__start_date",
+        ).annotate(report_count=Count("pk")).order_by("period__start_date", "period_id")],
+        "by_physical_status": physical_status_breakdown(entries, filters),
         "aggregation_note": "Counts refer to saved reports. Indicator values are not summed across periods or schemes.",
     }
 

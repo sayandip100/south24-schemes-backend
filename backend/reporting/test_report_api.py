@@ -9,7 +9,7 @@ from rest_framework.test import APIClient
 
 from config.public_ids import decrypt_id, encrypt_id
 from dynamic_forms.models import FormField, FormVersion
-from .models import DataEntry, EntryValue, MajorWorkProject
+from .models import DataEntry, EntryValue, MajorWorkProject, ReportingPeriod
 from . import test_data_entry_api as fixtures
 
 
@@ -78,6 +78,73 @@ class ReportAPITests(TestCase):
         self.assertEqual(self.get(params={"category": "STATE"})["count"], 1)
         self.assertEqual(self.get("major-works/", {"physical_status": "ONGOING", "status_field_key": "status"})["count"], 1)
         self.assertEqual(self.get("major-works/")["results"][0]["parameters"][1]["value_label"], "Work going on")
+
+    def test_dashboard_recent_entries_filters_and_order(self):
+        params = {
+            "module": "SCHEMES",
+            "department_id": encrypt_id(self.agri.pk, "department"),
+            "unit_id": encrypt_id(self.unit.pk, "unit"),
+            "period_id": encrypt_id(self.period.pk, "period"),
+        }
+        response = self.client.get("/api/admin/entries/", params)
+        self.assertEqual(response.status_code, 200, response.content)
+        rows = response.json()["data"]["results"]
+        self.assertEqual([decrypt_id(row["id"], "entry") for row in rows], [self.entry.pk])
+        params["module"] = "MAJOR_WORKS"
+        response = self.client.get("/api/admin/entries/", params)
+        self.assertEqual(response.status_code, 200)
+        self.assertEqual(response.json()["data"]["count"], 0)
+        response = self.client.get("/api/admin/entries/")
+        self.assertEqual(response.status_code, 200)
+        rows = response.json()["data"]["results"]
+        self.assertEqual([decrypt_id(row["id"], "entry") for row in rows], [self.work_entry.pk, self.entry.pk])
+
+    def test_dashboard_summary_breakdowns_follow_filters(self):
+        data = self.get("summary/")
+        self.assertEqual(data["by_scheme"][0]["scheme_name"], self.scheme.name)
+        self.assertEqual(data["by_scheme"][0]["report_count"], 1)
+        self.assertEqual(decrypt_id(data["by_scheme"][0]["scheme_id"], "scheme"), self.scheme.pk)
+        self.assertEqual(data["by_period"][0]["report_count"], 2)
+        self.assertEqual(decrypt_id(data["by_period"][0]["period_id"], "period"), self.period.pk)
+        self.assertEqual(data["by_physical_status"], [{"status": "ONGOING", "label": "Work going on", "report_count": 1}])
+        schemes = self.get("summary/", {"module": "SCHEMES"})
+        self.assertEqual(schemes["by_physical_status"], [])
+        self.assertEqual(schemes["by_period"][0]["report_count"], 1)
+        works = self.get("summary/", {"module": "MAJOR_WORKS"})
+        self.assertEqual(works["by_scheme"], [])
+        self.assertEqual(works["by_physical_status"], data["by_physical_status"])
+        empty = self.get("summary/", {"module": "MAJOR_WORKS", "department_id": encrypt_id(self.agri.pk, "department")})
+        for key in ("by_scheme", "by_period", "by_physical_status"):
+            self.assertEqual(empty[key], [])
+
+    def test_dashboard_period_order_and_saved_report_counts(self):
+        later = ReportingPeriod.objects.create(name="January 2027", start_date=date(2027, 1, 1), end_date=date(2027, 1, 31))
+        DataEntry.objects.create(unit=self.unit, scheme=self.scheme, form_version=self.version,
+            period=later, as_of_date=date(2027, 1, 10), created_by=self.officer, updated_by=self.officer)
+        data = self.get("summary/")
+        self.assertEqual([row["period_name"] for row in data["by_period"]], [self.period.name, later.name])
+        self.assertEqual([row["report_count"] for row in data["by_period"]], [2, 1])
+        self.assertEqual(data["by_scheme"][0]["report_count"], 2)
+        filtered = self.get("summary/", {"period_id": encrypt_id(later.pk, "period")})
+        self.assertEqual(len(filtered["by_period"]), 1)
+        self.assertEqual(filtered["by_scheme"][0]["report_count"], 1)
+        self.assertEqual(filtered["by_physical_status"], [])
+
+    def test_dashboard_status_uses_historical_field_and_counts_missing(self):
+        canonical = FormField.objects.create(version=self.work_version, key="physical_status", label="Physical status",
+            data_type="SELECT", options=[{"value": "COMPLETED", "label": "Completed"}])
+        EntryValue.objects.create(entry=self.work_entry, field=canonical, text_value="COMPLETED")
+        data = self.get("summary/")
+        self.assertEqual(data["by_physical_status"], [{"status": "COMPLETED", "label": "Completed", "report_count": 1}])
+        self.work_version.status = "RETIRED"
+        self.work_version.save()
+        current = FormVersion.objects.create(template=self.work_template, version_number=2, status="ACTIVE")
+        current_field = FormField.objects.create(version=current, key="physical_status", label="New status",
+            data_type="SELECT", options=[{"value": "COMPLETED", "label": "Changed label"}])
+        EntryValue.objects.create(entry=self.work_entry, field=current_field, text_value="COMPLETED")
+        self.assertEqual(self.get("summary/")["by_physical_status"], data["by_physical_status"])
+        EntryValue.objects.filter(entry=self.work_entry, field=canonical).delete()
+        self.assertEqual(self.get("summary/")["by_physical_status"], [{"status": "NOT_REPORTED", "label": "Not reported", "report_count": 1}])
 
     def test_invalid_filters(self):
         for params in [{"unit_id": "1"}, {"date_from": "2026-12-20", "date_to": "2026-12-10"},
