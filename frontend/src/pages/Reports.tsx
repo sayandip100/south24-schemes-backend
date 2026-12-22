@@ -437,10 +437,13 @@ export function ReportsPage() {
                   <tr key={field.field_id}>
                     <td>{field.label}</td>
                     <td className="preserve-lines">
-                      {field.value_label ?? displayValue(field.value)}
+                      {field.value_label ??
+                        displayValue(
+                          field.is_monetary ? field.value_crore : field.value,
+                        )}
                     </td>
                     <td>
-                      {field.unit || "—"}
+                      {field.is_monetary ? "₹ crore" : field.unit || "—"}
                       <small>{field.measurement_basis}</small>
                     </td>
                     <td>

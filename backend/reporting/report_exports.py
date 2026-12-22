@@ -24,7 +24,7 @@ ENTRY_COLUMNS = [
     "updated_by", "updated_by_username", "created_at", "updated_at",
     "parameter_count", "reported_parameter_count",
 ]
-PARAMETER_COLUMNS = ["field_id", "key", "label", "data_type", "unit", "required", "measurement_basis", "value", "value_label", "value_status"]
+PARAMETER_COLUMNS = ["field_id", "key", "label", "data_type", "unit", "required", "measurement_basis", "value", "value_label", "value_status", "value_rupees", "value_crore", "display_unit"]
 ILLEGAL_XML = re.compile(r"[\x00-\x08\x0b\x0c\x0e-\x1f\ufffe\uffff]")
 
 
@@ -116,9 +116,12 @@ def export_report(entries, filters):
             if file_type == "xlsx":
                 entry_sheet.append(metadata)
             for parameter in report["parameters"] or [None]:
-                values = [parameter[key] for key in PARAMETER_COLUMNS] if parameter else [None] * len(PARAMETER_COLUMNS)
+                values = [parameter.get(key) for key in PARAMETER_COLUMNS] if parameter else [None] * len(PARAMETER_COLUMNS)
                 if parameter:
                     values[PARAMETER_COLUMNS.index("value")] = typed_parameter(parameter)
+                    for column in ("value_rupees", "value_crore"):
+                        if parameter.get(column) is not None:
+                            values[PARAMETER_COLUMNS.index(column)] = Decimal(parameter[column])
                 if file_type == "csv":
                     writer.writerow([csv_cell(value) for value in metadata + values])
                 else:

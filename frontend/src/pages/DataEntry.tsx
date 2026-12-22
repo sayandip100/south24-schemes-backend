@@ -9,6 +9,7 @@ import { useQuery, useQueryClient } from "@tanstack/react-query";
 import { Plus, Save } from "lucide-react";
 import { allRows, api, queryString } from "../api";
 import { useAuth } from "../auth";
+import { storedToCrore, storedToRupees } from "../money";
 import { buildAnswers, DynamicFields } from "../components/DynamicFields";
 import {
   Badge,
@@ -660,7 +661,15 @@ export function EntryDetailPage() {
     if (!entry.data) return;
     setValues(
       Object.fromEntries(
-        entry.data.values.map((item) => [item.field_id, item.value]),
+        entry.data.values.map((item) => {
+          const field = entry.data?.form?.fields.find(
+            (field) => field.id === item.field_id,
+          );
+          return [
+            item.field_id,
+            field ? storedToRupees(field, item.value) : item.value,
+          ];
+        }),
       ),
     );
     setAsOf(entry.data.as_of_date);
@@ -808,9 +817,12 @@ export function EntryDetailPage() {
                               ? field.options.find(
                                   (option) => option.value === value,
                                 )?.label || displayValue(value)
-                              : displayValue(value)}
+                              : (storedToCrore(field, value) ??
+                                displayValue(value))}
                           </td>
-                          <td>{field.unit || "—"}</td>
+                          <td>
+                            {field.is_monetary ? "₹ crore" : field.unit || "—"}
+                          </td>
                         </tr>
                       );
                     })}

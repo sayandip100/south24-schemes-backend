@@ -1,5 +1,6 @@
 import type { Field, Row } from "../types";
 import { FieldLabel } from "./ui";
+import { rupeesToCrore, rupeesToStored } from "../money";
 
 export const basisLabel: Record<string, string> = {
   UNSPECIFIED: "Reporting basis not specified",
@@ -26,6 +27,7 @@ export function buildAnswers(fields: Field[], values: Row, patch = false) {
       continue;
     }
     if (field.data_type === "INTEGER") {
+      value = rupeesToStored(field, value);
       if (
         !/^-?\d+$/.test(String(value)) ||
         !Number.isSafeInteger(Number(value))
@@ -36,6 +38,7 @@ export function buildAnswers(fields: Field[], values: Row, patch = false) {
       value = Number(value);
     }
     if (field.data_type === "DECIMAL") {
+      value = rupeesToStored(field, value);
       if (!/^-?(?:\d+)(?:\.\d+)?$/.test(String(value)))
         throw new Error(`${field.label} must be a decimal number.`);
       const decimals = String(value).split(".")[1]?.length || 0;
@@ -125,7 +128,7 @@ export function DynamicFields({
               type="text"
               inputMode="decimal"
               value={value ?? ""}
-              placeholder="0.00"
+              placeholder={field.is_monetary ? "Amount in rupees" : "0.00"}
               onChange={(e) => onChange(field.id, e.target.value)}
             />
           );
@@ -144,14 +147,27 @@ export function DynamicFields({
         return (
           <FieldLabel
             key={field.id}
-            label={field.label}
+            label={field.is_monetary ? `${field.label} (₹)` : field.label}
             required={field.required}
             className={field.data_type === "TEXT" ? "span-two" : ""}
           >
             {input}
+            {field.is_monetary && (
+              <output
+                htmlFor={`field-${field.id}`}
+                aria-live="polite"
+                className="money-conversion"
+              >
+                {rupeesToCrore(value) !== null
+                  ? `₹${rupeesToCrore(value)} crore`
+                  : "Enter rupees to see the crore equivalent"}
+              </output>
+            )}
             <small id={`hint-${field.id}`}>
               {[
-                field.unit,
+                field.is_monetary
+                  ? "Enter amount in rupees · 1 crore = ₹1,00,00,000"
+                  : field.unit,
                 basisLabel[field.measurement_basis],
                 field.help_text,
               ]

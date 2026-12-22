@@ -33,6 +33,10 @@ export type DataType =
   | "SELECT"
   | "BOOLEAN";
 export interface Field {
+  is_monetary?: boolean;
+  input_unit?: string;
+  display_unit?: string;
+  rupee_scale?: number;
   id: string;
   key: string;
   label: string;

@@ -1327,7 +1327,10 @@ export function FormBuilderPage() {
                   ))}
                 </select>
               </FieldLabel>
-              <FieldLabel label="Unit">
+              <FieldLabel
+                label="Unit"
+                hint="For monetary inputs, use DECIMAL and INR. Users enter rupees and see the crore equivalent."
+              >
                 <input
                   value={draft.unit}
                   maxLength={50}

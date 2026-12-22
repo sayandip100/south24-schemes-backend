@@ -18,6 +18,8 @@ from organizations.models import OrganizationalUnit
 from schemes.models import Scheme
 from .models import DataEntry, EntryValue, MajorWorkProject, ReportingPeriod
 
+from .money import monetary_metadata, monetary_values
+
 logger = logging.getLogger(__name__)
 
 
@@ -123,7 +125,7 @@ def form_definition(version):
         "form_version_id": version.pk, "version_number": version.version_number,
         "status": version.status,
         "can_create_entries": can_create,
-        "fields": fields,
+        "fields": [{**field, **monetary_metadata(field)} for field in fields],
     }
 
 
@@ -137,7 +139,7 @@ def entry_data(entry):
         value = getattr(answer, columns[answer.field.data_type])
         if isinstance(value, (date, Decimal)):
             value = str(value)
-        answers.append({"field_id": answer.field_id, "key": answer.field.key, "value": value})
+        answers.append({"field_id": answer.field_id, "key": answer.field.key, "value": value, **monetary_values(answer.field, value)})
     return {
         "id": entry.pk, "unit_id": entry.unit_id, "scheme_id": entry.scheme_id,
         "project_id": entry.project_id, "form_version_id": entry.form_version_id,

@@ -160,7 +160,9 @@ export function EntryRecordsPage() {
                   <tr key={answer.field_id}>
                     <td>{answer.key}</td>
                     <td className="preserve-lines">
-                      {displayValue(answer.value)}
+                      {answer.is_monetary && answer.value_crore !== null
+                        ? `₹${answer.value_crore} crore`
+                        : displayValue(answer.value)}
                     </td>
                   </tr>
                 ))}

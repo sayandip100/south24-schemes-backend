@@ -43,3 +43,10 @@ CSV is UTF-8 with a BOM, one row per parameter, with entry metadata repeated. En
 Reports read saved data directly, without caching user answers. Exports use temporary spooled files and a consistent PostgreSQL read snapshot. No permanent files, new entries, approvals, database migrations or indicator totals are created. Summary counts cover saved reports only: they are not a count of all configured departments/projects or a list of non-submitting users. Values with different units, periods or cumulative measurement bases are never summed automatically. With no saved entries, JSON reports and downloads are empty but valid.
 
 No new Django Admin interface is introduced. Routes live in `config/report_urls.py`; views, query services and export writers live in `reporting/report_views.py`, `report_services.py` and `report_exports.py`.
+
+
+## INR amounts and crore display
+
+Numeric monetary fields include `is_monetary`, `input_unit: "INR"`, `display_unit: "INR crore"` and `rupee_scale` in their form metadata. For current INR/blank-unit amount fields, `rupee_scale` is zero: submit the rupee amount as the existing answer value (for example, `"15000000"`). The data-entry screen shows `1.5` crore while the original rupee value is preserved. A field explicitly configured in lakh/crore retains its historical storage unit and precision; the React input converts rupees to that unit before submission.
+
+Saved entry answers and detailed report parameters now include exact decimal-string `value_rupees` and `value_crore`. Missing values stay null and reported zero stays zero. The original `value` and configured `unit` are unchanged. CSV/XLSX downloads add `value_rupees`, `value_crore` and `display_unit` columns; their original columns remain available. Counts, percentages, production/weight quantities and foreign-currency fields are not converted. For new dynamic monetary fields, choose DECIMAL and unit INR. No schema/data migration is needed.

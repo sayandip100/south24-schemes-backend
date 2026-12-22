@@ -13,6 +13,7 @@ from config.public_ids import encode_api_ids, encrypt_id
 from dynamic_forms.models import FormField
 from .models import DataEntry, EntryValue
 from .services import Conflict
+from .money import monetary_values
 
 VALUE_COLUMNS = {
     "INTEGER": "integer_value", "DECIMAL": "decimal_value", "TEXT": "text_value",
@@ -97,6 +98,7 @@ def entry_report(entry):
             "measurement_basis": field.measurement_basis, "display_order": field.display_order,
             "value": scalar_value(value), "value_label": label,
             "value_status": "REPORTED" if answer is not None else "NOT_REPORTED",
+            **monetary_values(field, value),
         })
     return {
         "id": encrypt_id(entry.pk, "entry"), "module": "SCHEMES" if entry.scheme_id else "MAJOR_WORKS",

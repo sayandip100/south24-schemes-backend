@@ -37,9 +37,13 @@ def template_data(template):
     }
 
 
+from reporting.money import monetary_metadata
+
+
 def field_data(field):
     return {
         "id": encrypt_id(field.pk, "field"), "form_version_id": field.version_id,
+        **monetary_metadata(field),
         **{attribute: getattr(field, attribute) for attribute in [
             "key", "label", "data_type", "unit", "required", "display_order", "help_text",
             "options", "validation_rules", "measurement_basis",

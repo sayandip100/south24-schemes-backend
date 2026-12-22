@@ -157,3 +157,10 @@ Database primary keys and the credential CSV are unchanged.
 Password policy: admin-issued passwords require an authenticated change through
 `/api/auth/change-password/` before normal APIs are available. Check
 `data.must_change_password` after login. See PASSWORD_CHANGE_API.md.
+
+
+## INR amounts and crore display
+
+Numeric monetary fields include `is_monetary`, `input_unit: "INR"`, `display_unit: "INR crore"` and `rupee_scale` in their form metadata. For current INR/blank-unit amount fields, `rupee_scale` is zero: submit the rupee amount as the existing answer value (for example, `"15000000"`). The data-entry screen shows `1.5` crore while the original rupee value is preserved. A field explicitly configured in lakh/crore retains its historical storage unit and precision; the React input converts rupees to that unit before submission.
+
+Saved entry answers and detailed report parameters now include exact decimal-string `value_rupees` and `value_crore`. Missing values stay null and reported zero stays zero. The original `value` and configured `unit` are unchanged. CSV/XLSX downloads add `value_rupees`, `value_crore` and `display_unit` columns; their original columns remain available. Counts, percentages, production/weight quantities and foreign-currency fields are not converted. For new dynamic monetary fields, choose DECIMAL and unit INR. No schema/data migration is needed.

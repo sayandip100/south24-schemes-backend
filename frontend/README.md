@@ -66,7 +66,7 @@ Backend source, credentials, schema and stored records are not changed by instal
 
 ## Verification performed
 
-The frontend has 32 automated tests covering the API client, dynamic values, Redux authentication and inactivity timing. A disposable in-memory Django backend was used for 49 HTTP checks through the Vite proxy: session/CSRF authentication, forced password change, assignments, form activation, scheme and Major Works entries, duplicate and revision conflicts, closed periods, permissions, logout and six CSV/XLSX export combinations. Real PostgreSQL and Redis data were not changed by these checks. Browser checks also covered login, the admin dashboard, account dialogs and draft parameter editing.
+The frontend has 43 automated tests covering the API client, dynamic values, Redux authentication, inactivity timing and exact monetary conversion. A disposable in-memory Django backend was used for 49 HTTP checks through the Vite proxy: session/CSRF authentication, forced password change, assignments, form activation, scheme and Major Works entries, duplicate and revision conflicts, closed periods, permissions, logout and six CSV/XLSX export combinations. Real PostgreSQL and Redis data were not changed by these checks. Browser checks also covered login, the admin dashboard, account dialogs and draft parameter editing.
 
 `qa_django_server.py` and `qa_http_check.py` are optional development verification helpers. They require this backend checkout and its test settings, bind only to loopback, and must never be used as a production backend. Normal `npm run dev` uses Django on port 9000.
 
@@ -89,3 +89,11 @@ Do not enable `SESSION_SAVE_EVERY_REQUEST` for this policy: passive/background r
 ## Named Major Works projects
 
 New project opens a name dialog. Create project saves a required name (up to 255 characters) with the assigned unit, then selects the new project. Cancel writes nothing. The project dropdown and register show the saved name; encrypted IDs remain internal API values. Older unnamed projects remain accessible with an unnamed-project reference fallback. Reporting descriptions and progress continue to use the dynamic form. Apply `python manage.py migrate reporting` after pulling this change before starting the updated frontend.
+
+## Amounts in rupees and crore
+
+All numeric INR amount fields in Schemes and Major Works accept rupees and show a live crore equivalent (`15000000` rupees = `1.5` crore). Saved entry details, raw admin entry values and detailed reports show amounts in crore. CSV/XLSX exports keep their original `value` and `unit` columns and add explicitly named `value_rupees`, `value_crore` and `display_unit` columns.
+
+Conversions use exact decimal strings/Decimal arithmetic, including paise, zero and small amounts. Amounts are not rounded to two crore decimals. Existing stored answers and historical form units are unchanged; editing reloads the rupee input instead of re-converting an already converted amount. Explicit historical lakh/crore units are respected and their configured precision limits still apply.
+
+For new dynamic money parameters, choose DECIMAL and unit INR in the admin panel. Existing numeric parameters with blank units and amount/expenditure/cost/budget/fund/payment/charge labels are treated as INR amounts. Explicit counts, percentages, weights and foreign-currency units are excluded. No new database migration is required. The API now includes monetary metadata and derived amount values, while entry submission values remain in the field's existing storage unit.
