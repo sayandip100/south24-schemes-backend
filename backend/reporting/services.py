@@ -3,6 +3,7 @@ from config.public_ids import encrypt_id
 
 from datetime import date
 from decimal import Decimal, InvalidOperation
+import json
 import logging
 
 from django.core.cache import cache
@@ -19,6 +20,7 @@ from schemes.models import Scheme
 from .models import DataEntry, EntryValue, MajorWorkProject, ReportingPeriod
 
 from .money import monetary_metadata, monetary_values
+from .row_fields import format_rows, row_columns, validate_row_schema, validate_rows
 
 logger = logging.getLogger(__name__)
 
@@ -132,11 +134,18 @@ def form_definition(version):
 def entry_data(entry):
     columns = {
         "INTEGER": "integer_value", "DECIMAL": "decimal_value", "TEXT": "text_value",
-        "SELECT": "text_value", "DATE": "date_value", "BOOLEAN": "boolean_value",
+        "SELECT": "text_value", "DATE": "date_value", "BOOLEAN": "boolean_value", "ROWS": "text_value",
     }
     answers = []
     for answer in entry.values.all():
         value = getattr(answer, columns[answer.field.data_type])
+        if answer.field.data_type == "ROWS":
+            value = json.loads(value)
+            answers.append({
+                "field_id": answer.field_id, "key": answer.field.key, "value": value,
+                "value_label": format_rows(answer.field, value),
+            })
+            continue
         if isinstance(value, (date, Decimal)):
             value = str(value)
         answers.append({"field_id": answer.field_id, "key": answer.field.key, "value": value, **monetary_values(answer.field, value)})
@@ -168,13 +177,16 @@ def validate_configuration(field):
         "DECIMAL": {"min", "max", "decimal_places"},
         "TEXT": {"min_length", "max_length"},
         "DATE": {"min_date", "max_date"},
-        "SELECT": set(), "BOOLEAN": set(),
+        "SELECT": set(), "BOOLEAN": set(), "ROWS": {"columns", "identity", "max_rows", "rank_by"},
     }
     if field.data_type != "SELECT" and field.options:
         raise Conflict(f"{identifier} has dropdown options for a non-SELECT field.")
     if field.data_type not in allowed or set(rules) - allowed[field.data_type]:
         raise Conflict(f"{identifier} has unsupported validation rules.")
     try:
+        if field.data_type == "ROWS":
+            validate_row_schema(rules, validate_configuration, FormField)
+            return
         for key in ("min", "max"):
             if key in rules and (isinstance(rules[key], bool) or not Decimal(str(rules[key])).is_finite()):
                 raise ValueError
@@ -208,6 +220,10 @@ def typed_value(field, value):
     validate_configuration(field)
     rules = field.validation_rules
     kind = field.data_type
+    if kind == "ROWS":
+        columns = row_columns(field.validation_rules, FormField)
+        rows = validate_rows(field, value, columns, typed_value)
+        return {"text_value": json.dumps(rows, ensure_ascii=True, separators=(",", ":"))}
     if kind == "INTEGER":
         if type(value) is not int or not -(2**63) <= value < 2**63:
             raise ValidationError("Enter a whole number within the supported range.")

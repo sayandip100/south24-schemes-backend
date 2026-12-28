@@ -1,3 +1,4 @@
+import { useId } from "react";
 import type { Field, Row } from "../types";
 import { FieldLabel } from "./ui";
 import { rupeesToCrore, rupeesToStored } from "../money";
@@ -8,6 +9,15 @@ export const basisLabel: Record<string, string> = {
   CUMULATIVE: "Cumulative to date",
   SNAPSHOT: "Position as of the reporting date",
 };
+function repeatableColumns(field: Field): Field[] {
+  return ((field.validation_rules.columns ?? []) as Field[]).map((column) => ({
+    ...column,
+    id: column.key,
+    is_monetary: column.unit === "INR",
+    rupee_scale: 0,
+  }));
+}
+
 export function buildAnswers(fields: Field[], values: Row, patch = false) {
   const answers: { field_id: string; value: unknown }[] = [];
   for (const field of fields) {
@@ -17,6 +27,20 @@ export function buildAnswers(fields: Field[], values: Row, patch = false) {
       continue;
     }
     let value = values[field.id];
+    if (field.data_type === "ROWS" && Array.isArray(value)) {
+      if (!value.length) {
+        if (field.required) throw new Error(`${field.label} is required.`);
+        if (patch) answers.push({ field_id: field.id, value: null });
+        continue;
+      }
+      const columns = repeatableColumns(field);
+      const rows = value.map((row: Row) => Object.fromEntries(
+        buildAnswers(columns, row).filter((answer) => answer.value !== "")
+          .map((answer) => [answer.field_id, answer.value]),
+      ));
+      answers.push({ field_id: field.id, value: rows });
+      continue;
+    }
     if (
       value === undefined ||
       value === null ||
@@ -71,16 +95,42 @@ export function DynamicFields({
   onChange: (id: string, value: unknown) => void;
   disabled?: boolean;
 }) {
+  const prefix = useId();
   return (
     <div className="form-grid dynamic-fields">
       {fields.map((field) => {
         const rules = field.validation_rules || {};
         const value = values[field.id];
+        if (field.data_type === "ROWS") {
+          const rows: Row[] = Array.isArray(value) ? value : [];
+          const columns = repeatableColumns(field);
+          const maximum = rules.max_rows ?? 100;
+          return (
+            <fieldset key={field.id} className="span-two" disabled={disabled}>
+              <legend>{field.label}</legend>
+              {rows.map((row, index) => (
+                <fieldset key={index} className="span-two">
+                  <legend>Row {index + 1}</legend>
+                  <DynamicFields fields={columns} values={row} disabled={disabled}
+                    onChange={(key, next) => onChange(field.id, rows.map((current, position) =>
+                      position === index ? { ...current, [key]: next } : current))} />
+                  <button type="button" disabled={disabled}
+                    onClick={() => onChange(field.id, rows.filter((_, position) => position !== index))}>Remove row {index + 1}</button>
+                </fieldset>
+              ))}
+              {rows.length < maximum && (
+                <button type="button" disabled={disabled} onClick={() => onChange(field.id, [...rows, {}])}>
+                  {maximum === 1 ? "Add values" : "Add row"}
+                </button>
+              )}
+            </fieldset>
+          );
+        }
         const common = {
           disabled,
           required: field.required,
-          id: `field-${field.id}`,
-          "aria-describedby": `hint-${field.id}`,
+          id: `${prefix}-field-${field.id}`,
+          "aria-describedby": `${prefix}-hint-${field.id}`,
         };
         let input;
         if (field.data_type === "BOOLEAN")
@@ -154,7 +204,7 @@ export function DynamicFields({
             {input}
             {field.is_monetary && (
               <output
-                htmlFor={`field-${field.id}`}
+                htmlFor={`${prefix}-field-${field.id}`}
                 aria-live="polite"
                 className="money-conversion"
               >
@@ -163,7 +213,7 @@ export function DynamicFields({
                   : "Enter rupees to see the crore equivalent"}
               </output>
             )}
-            <small id={`hint-${field.id}`}>
+            <small id={`${prefix}-hint-${field.id}`}>
               {[
                 field.is_monetary
                   ? "Enter amount in rupees · 1 crore = ₹1,00,00,000"

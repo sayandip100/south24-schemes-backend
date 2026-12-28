@@ -3,6 +3,7 @@
 from contextlib import contextmanager
 from datetime import date, datetime
 from decimal import Decimal
+import json
 
 from django.db import connection, transaction
 from django.db.models import Count, Exists, F, Max, Min, OuterRef, Prefetch, Sum
@@ -14,10 +15,11 @@ from dynamic_forms.models import FormField
 from .models import DataEntry, EntryValue
 from .services import Conflict
 from .money import monetary_values
+from .row_fields import format_rows
 
 VALUE_COLUMNS = {
     "INTEGER": "integer_value", "DECIMAL": "decimal_value", "TEXT": "text_value",
-    "SELECT": "text_value", "DATE": "date_value", "BOOLEAN": "boolean_value",
+    "SELECT": "text_value", "DATE": "date_value", "BOOLEAN": "boolean_value", "ROWS": "text_value",
 }
 
 
@@ -90,6 +92,9 @@ def report_parameters(entry):
         if answer is not None and value is None:
             raise Conflict("A saved answer has an incompatible value type.")
         label = None
+        if field.data_type == "ROWS" and answer:
+            value = json.loads(value)
+            label = format_rows(field, value)
         if field.data_type == "SELECT" and answer:
             label = next((item.get("label") for item in field.options if item.get("value") == value), None)
         parameters.append({
@@ -98,6 +103,7 @@ def report_parameters(entry):
             "measurement_basis": field.measurement_basis, "display_order": field.display_order,
             "value": scalar_value(value), "value_label": label,
             "value_status": "REPORTED" if answer is not None else "NOT_REPORTED",
+            **({"row_rules": field.validation_rules} if field.data_type == "ROWS" else {}),
             **monetary_values(field, value),
         })
     return parameters

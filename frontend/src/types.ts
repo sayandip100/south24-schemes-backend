@@ -31,7 +31,8 @@ export type DataType =
   | "TEXT"
   | "DATE"
   | "SELECT"
-  | "BOOLEAN";
+  | "BOOLEAN"
+  | "ROWS";
 export interface Field {
   is_monetary?: boolean;
   input_unit?: string;

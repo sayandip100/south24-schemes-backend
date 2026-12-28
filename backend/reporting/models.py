@@ -266,6 +266,7 @@ class EntryValue(models.Model):
             "DATE": "date_value",
             "SELECT": "text_value",
             "BOOLEAN": "boolean_value",
+            "ROWS": "text_value",
         }
 
         populated = [

@@ -76,6 +76,8 @@ class Command(BaseCommand):
         if not source:
             raise CommandError(f"Expected an active or draft form for {code}")
         fields = list(source.fields.all())
+        if code in DRAFT_ADDITIONS and any(field.data_type == "ROWS" for field in fields):
+            return  # Keep the reviewed layout when rerunning the legacy import.
         by_key = {item.key: item for item in fields}
         by_label = {normalized(item.label): item for item in fields}
         missing = []

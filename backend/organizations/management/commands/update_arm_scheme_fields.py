@@ -115,6 +115,8 @@ class Command(BaseCommand):
             source = draft or active
             if source is None:
                 raise CommandError(f"No active or draft version for {scheme_code}")
+            if source.fields.filter(data_type="ROWS").exists():
+                continue  # The reviewed form supersedes the legacy ARM field layout.
             keys = set(source.fields.values_list("key", flat=True))
             if scheme_code == AYUSHMAN and not AYUSHMAN_ORIGINAL_KEYS <= keys:
                 if draft:

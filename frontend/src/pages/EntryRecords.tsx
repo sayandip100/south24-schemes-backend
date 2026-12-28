@@ -162,7 +162,7 @@ export function EntryRecordsPage() {
                     <td className="preserve-lines">
                       {answer.is_monetary && answer.value_crore !== null
                         ? `₹${answer.value_crore} crore`
-                        : displayValue(answer.value)}
+                        : answer.value_label ?? displayValue(answer.value)}
                     </td>
                   </tr>
                 ))}

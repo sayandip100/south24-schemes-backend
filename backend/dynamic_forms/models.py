@@ -109,6 +109,7 @@ class FormField(models.Model):
         DATE = "DATE", "Date"
         SELECT = "SELECT", "Dropdown"
         BOOLEAN = "BOOLEAN", "Yes or no"
+        ROWS = "ROWS", "Repeatable table"
 
     class MeasurementBasis(models.TextChoices):
         UNSPECIFIED = "UNSPECIFIED", "Not yet specified"
@@ -166,6 +167,7 @@ class FormField(models.Model):
                         "DATE",
                         "SELECT",
                         "BOOLEAN",
+                        "ROWS",
                     ]
                 ),
                 name="valid_form_field_data_type",

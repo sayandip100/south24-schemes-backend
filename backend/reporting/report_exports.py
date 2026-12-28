@@ -15,6 +15,7 @@ from rest_framework.exceptions import ValidationError
 
 from .report_pdf import write_pdf
 from .report_services import report_entries, report_parameters
+from .row_fields import export_cells
 
 HEADERS = ("Department", "Scheme Name", "Input Parameter", "Value")
 CONTENT_TYPES = {
@@ -97,6 +98,10 @@ def report_rows(entries):
         if not parameters:
             yield department, name, None, None
         for parameter in parameters:
+            if parameter["data_type"] == "ROWS" and parameter["value"]:
+                for label, value in export_cells(parameter["label"], parameter["row_rules"], parameter["value"]):
+                    yield department, name, label, value
+                continue
             value = typed_parameter(parameter)
             if parameter["value_crore"] is not None:
                 value = f'{parameter["value_crore"]} crore ({parameter["value_rupees"]} INR)'
