@@ -29,7 +29,7 @@ class ReportFilterSerializer(StrictSerializer):
 
 
 class ReportExportSerializer(ReportFilterSerializer):
-    file_type = serializers.ChoiceField(choices=["csv", "xlsx"], default="xlsx")
+    file_type = serializers.ChoiceField(choices=["pdf", "csv", "xlsx"], default="xlsx")
 
     def get_fields(self):
         fields = super().get_fields()

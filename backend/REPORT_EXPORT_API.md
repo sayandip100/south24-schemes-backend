@@ -12,8 +12,9 @@ All endpoints are GET, require a logged-in ADMIN session with password change co
 | `major-works/` | Major Works project reports and shared form values |
 | `export/?file_type=xlsx` | All matching reports in Excel |
 | `export/?file_type=csv` | All matching reports in CSV |
-| `schemes/export/?file_type=xlsx` | Scheme-only export (csv also supported) |
-| `major-works/export/?file_type=xlsx` | Major Works-only export (csv also supported) |
+| `export/?file_type=pdf` | All matching reports in PDF |
+| `schemes/export/` | Scheme-only export |
+| `major-works/export/` | Major Works-only export |
 
 ## Filters
 
@@ -30,15 +31,17 @@ GET /api/admin/reports/schemes/export/?file_type=xlsx&date_from=2026-12-01&date_
 GET /api/admin/reports/major-works/export/?file_type=csv&unit_id=<encrypted-id>
 ```
 
-JSON reports paginate at 50 entries per page (`count`, `next`, `previous`, `results` within `data`). Export downloads contain **all filtered entries**, with no page parameter. File type defaults to xlsx. Use `file_type`, not DRF's reserved `format` parameter. This release supports CSV and XLSX only.
+JSON reports paginate at 50 entries per page (`count`, `next`, `previous`, `results` within `data`). Export downloads contain **all filtered entries**, with no page parameter. File type defaults to xlsx. Use `file_type`, not DRF's reserved `format` parameter. All three export URLs accept `pdf`, `csv`, and `xlsx`.
 
 ## Response and file contents
 
-JSON success and error responses retain `{status_code, message, data}`. Each detailed report contains department/unit, scheme or project, period, historical form version, revision, creator/update metadata, and parameter labels, types, units, measurement basis and values. IDs are encrypted, including inside downloadable files. Missing values have `value: null` and `value_status: NOT_REPORTED`; zero, false and reported empty text remain reported values. SELECT parameters include stored value and display label. Historical inactive schemes remain available.
+JSON success and error responses retain `{status_code, message, data}`. Each detailed report contains department/unit, scheme or project, period, historical form version, revision, creator/update metadata, and parameter labels, types, units, measurement basis and values. JSON report IDs are encrypted. Missing values have `value: null` and `value_status: NOT_REPORTED`; zero, false and reported empty text remain reported values. SELECT parameters include stored value and display label. Historical inactive schemes remain available.
 
 Successful export responses are **binary file attachments**, not JSON envelopes. In Postman, log in using the same host and cookie jar, then use Send and Download (or save the response to a file). React should read the successful response as a Blob and use Content-Disposition for the filename; parse non-success responses as JSON. Authentication expiry and permissions still return normal JSON errors.
 
-CSV is UTF-8 with a BOM, one row per parameter, with entry metadata repeated. Entries with no fields still have a row. Text that could execute as a spreadsheet formula is prefixed with an apostrophe; typed negative numbers remain numeric. Excel has Overview, Entries and Parameter values sheets, automatically split if a sheet reaches its row limit. Formula-like text is stored as literal text, dates and booleans retain their types, and numbers exceeding 15 significant digits are stored as text to preserve precision. Text beyond Excel's 32,767 UTF-16-unit cell limit or containing unsupported XML control characters returns 400; CSV preserves that text.
+All three formats contain Department, Scheme Name, Input Parameter, and Value. Each row contains one field from a saved report's historical form. Major Works uses the project name in the Scheme Name column, with Major Works as the fallback for older unnamed projects. Blank answers appear as blank values. PDF repeats column headers on each page. On a server that lacks a system Bengali font, set `REPORT_PDF_FONT` to a Unicode TrueType font file that covers the report language.
+
+CSV uses UTF-8 with a BOM and prefixes formula-like text with an apostrophe. The Excel report uses a single Report sheet and adds continuation sheets at the Excel row limit. Dates and booleans retain their types, formula-like text is literal, and numbers exceeding 15 significant digits are stored as text. Text outside Excel's supported cell limits returns 400. CSV preserves that text.
 
 Reports read saved data directly, without caching user answers. Exports use temporary spooled files and a consistent PostgreSQL read snapshot. No permanent files, new entries, approvals, database migrations or indicator totals are created. Summary counts cover saved reports only: they are not a count of all configured departments/projects or a list of non-submitting users. Values with different units, periods or cumulative measurement bases are never summed automatically. With no saved entries, JSON reports and downloads are empty but valid.
 
@@ -49,4 +52,4 @@ No new Django Admin interface is introduced. Routes live in `config/report_urls.
 
 Numeric monetary fields include `is_monetary`, `input_unit: "INR"`, `display_unit: "INR crore"` and `rupee_scale` in their form metadata. For current INR/blank-unit amount fields, `rupee_scale` is zero: submit the rupee amount as the existing answer value (for example, `"15000000"`). The data-entry screen shows `1.5` crore while the original rupee value is preserved. A field explicitly configured in lakh/crore retains its historical storage unit and precision; the React input converts rupees to that unit before submission.
 
-Saved entry answers and detailed report parameters now include exact decimal-string `value_rupees` and `value_crore`. Missing values stay null and reported zero stays zero. The original `value` and configured `unit` are unchanged. CSV/XLSX downloads add `value_rupees`, `value_crore` and `display_unit` columns; their original columns remain available. Counts, percentages, production/weight quantities and foreign-currency fields are not converted. For new dynamic monetary fields, choose DECIMAL and unit INR. No schema/data migration is needed.
+Saved entry answers and detailed report parameters now include exact decimal-string `value_rupees` and `value_crore`. Missing values stay null and reported zero stays zero. The original `value` and configured `unit` are unchanged. All download formats show the crore equivalent followed by the original rupee amount in the Value column. Counts, percentages, production/weight quantities and foreign-currency fields are not converted. For new dynamic monetary fields, choose DECIMAL and unit INR. No schema/data migration is needed.

@@ -78,7 +78,7 @@ def scalar_value(value):
     return value
 
 
-def entry_report(entry):
+def report_parameters(entry):
     fields = list(entry.form_version.fields.all())
     answers = {answer.field_id: answer for answer in entry.values.all()}
     if set(answers) - {field.pk for field in fields}:
@@ -100,6 +100,11 @@ def entry_report(entry):
             "value_status": "REPORTED" if answer is not None else "NOT_REPORTED",
             **monetary_values(field, value),
         })
+    return parameters
+
+
+def entry_report(entry):
+    parameters = report_parameters(entry)
     return {
         "id": encrypt_id(entry.pk, "entry"), "module": "SCHEMES" if entry.scheme_id else "MAJOR_WORKS",
         "department_id": entry.unit.department_id, "department_name": entry.unit.department.name,
@@ -114,7 +119,7 @@ def entry_report(entry):
         "created_by": entry.created_by_id, "created_by_username": entry.created_by.username,
         "updated_by": entry.updated_by_id, "updated_by_username": entry.updated_by.username,
         "created_at": entry.created_at, "updated_at": entry.updated_at,
-        "parameter_count": len(fields), "reported_parameter_count": len(answers),
+        "parameter_count": len(parameters), "reported_parameter_count": sum(p["value_status"] == "REPORTED" for p in parameters),
         "parameters": parameters,
     }
 

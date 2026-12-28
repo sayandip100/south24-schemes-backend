@@ -13,18 +13,15 @@ from openpyxl.cell import WriteOnlyCell
 from openpyxl.styles import Font, PatternFill
 from rest_framework.exceptions import ValidationError
 
-from config.public_ids import encode_api_ids
-from .report_services import entry_report, public_filters, report_entries, summary
+from .report_pdf import write_pdf
+from .report_services import report_entries, report_parameters
 
-ENTRY_COLUMNS = [
-    "id", "module", "department_id", "department_name", "unit_id", "unit_name",
-    "scheme_id", "scheme_name", "category", "project_id", "project_reference",
-    "period_id", "period_name", "period_start", "period_end", "as_of_date",
-    "form_version_id", "version_number", "revision", "created_by", "created_by_username",
-    "updated_by", "updated_by_username", "created_at", "updated_at",
-    "parameter_count", "reported_parameter_count",
-]
-PARAMETER_COLUMNS = ["field_id", "key", "label", "data_type", "unit", "required", "measurement_basis", "value", "value_label", "value_status", "value_rupees", "value_crore", "display_unit"]
+HEADERS = ("Department", "Scheme Name", "Input Parameter", "Value")
+CONTENT_TYPES = {
+    "csv": "text/csv; charset=utf-8",
+    "xlsx": "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet",
+    "pdf": "application/pdf",
+}
 ILLEGAL_XML = re.compile(r"[\x00-\x08\x0b\x0c\x0e-\x1f\ufffe\uffff]")
 
 
@@ -80,6 +77,8 @@ class SheetWriter:
         title = self.title if self.part == 1 else f"{self.title} {self.part}"
         self.sheet = self.workbook.create_sheet(title)
         self.sheet.freeze_panes = "A2"
+        for column, width in zip("ABCD", (34, 42, 50, 44)):
+            self.sheet.column_dimensions[column].width = width
         self.sheet.append([excel_cell(self.sheet, label, True) for label in self.headers])
         self.rows = 1
 
@@ -90,61 +89,61 @@ class SheetWriter:
         self.rows += 1
 
 
+def report_rows(entries):
+    for entry in report_entries(entries).iterator(chunk_size=200):
+        department = entry.unit.department.name
+        name = entry.scheme.name if entry.scheme_id else entry.project.name or "Major Works"
+        parameters = report_parameters(entry)
+        if not parameters:
+            yield department, name, None, None
+        for parameter in parameters:
+            value = typed_parameter(parameter)
+            if parameter["value_crore"] is not None:
+                value = f'{parameter["value_crore"]} crore ({parameter["value_rupees"]} INR)'
+            elif parameter["value_label"] is not None:
+                value = parameter["value_label"]
+            yield department, name, parameter["label"], value
+
+
+def write_csv(output, rows):
+    wrapper = io.TextIOWrapper(output, encoding="utf-8-sig", newline="")
+    try:
+        writer = csv.writer(wrapper)
+        writer.writerow(HEADERS)
+        writer.writerows([csv_cell(value) for value in row] for row in rows)
+        wrapper.flush()
+    finally:
+        wrapper.detach()
+
+
+def write_excel(output, rows):
+    workbook = Workbook(write_only=True)
+    writer = SheetWriter(workbook, "Report", HEADERS)
+    try:
+        for row in rows:
+            writer.append(row)
+        workbook.save(output)
+    finally:
+        for sheet in workbook.worksheets:
+            if not sheet.closed:
+                sheet.close()
+        workbook.close()
+
+
 def export_report(entries, filters):
     file_type = filters["file_type"]
     output = SpooledTemporaryFile(max_size=8 * 1024 * 1024, mode="w+b")
-    workbook = None
     try:
+        rows = report_rows(entries)
         if file_type == "csv":
-            wrapper = io.TextIOWrapper(output, encoding="utf-8-sig", newline="")
-            writer = csv.writer(wrapper)
-            writer.writerow(ENTRY_COLUMNS + PARAMETER_COLUMNS)
+            write_csv(output, rows)
+        elif file_type == "xlsx":
+            write_excel(output, rows)
         else:
-            workbook = Workbook(write_only=True)
-            overview = SheetWriter(workbook, "Overview", ["Metric / filter", "Value"])
-            overview.append(["Generated at", timezone.now().isoformat()])
-            for key, value in summary(entries, {})["totals"].items():
-                overview.append([key, value])
-            for key, value in public_filters(filters).items():
-                overview.append(["Filter: " + key, value])
-            overview.append(["Note", "Counts refer to saved reports. Indicator values are not summed across periods or schemes."])
-            entry_sheet = SheetWriter(workbook, "Entries", ENTRY_COLUMNS)
-            value_sheet = SheetWriter(workbook, "Parameter values", ENTRY_COLUMNS + PARAMETER_COLUMNS)
-        for entry in report_entries(entries).iterator(chunk_size=200):
-            report = encode_api_ids(entry_report(entry))
-            metadata = [report[key] for key in ENTRY_COLUMNS]
-            if file_type == "xlsx":
-                entry_sheet.append(metadata)
-            for parameter in report["parameters"] or [None]:
-                values = [parameter.get(key) for key in PARAMETER_COLUMNS] if parameter else [None] * len(PARAMETER_COLUMNS)
-                if parameter:
-                    values[PARAMETER_COLUMNS.index("value")] = typed_parameter(parameter)
-                    for column in ("value_rupees", "value_crore"):
-                        if parameter.get(column) is not None:
-                            values[PARAMETER_COLUMNS.index(column)] = Decimal(parameter[column])
-                if file_type == "csv":
-                    writer.writerow([csv_cell(value) for value in metadata + values])
-                else:
-                    value_sheet.append(metadata + values)
-        if file_type == "csv":
-            wrapper.flush()
-            wrapper.detach()
-        else:
-            workbook.save(output)
+            write_pdf(output, HEADERS, rows)
         output.seek(0)
-        content_type = "text/csv; charset=utf-8" if file_type == "csv" else "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet"
         filename = f"monitoring-report-{timezone.localtime():%Y%m%d-%H%M%S}.{file_type}"
-        return FileResponse(output, as_attachment=True, filename=filename, content_type=content_type)
+        return FileResponse(output, as_attachment=True, filename=filename, content_type=CONTENT_TYPES[file_type])
     except Exception:
-        if file_type == "csv" and 'wrapper' in locals() and not wrapper.closed:
-            try:
-                wrapper.detach()
-            except ValueError:
-                pass
-        if workbook:
-            for sheet in workbook.worksheets:
-                if not sheet.closed:
-                    sheet.close()
-            workbook.close()
         output.close()
         raise

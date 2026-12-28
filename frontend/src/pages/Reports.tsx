@@ -100,7 +100,7 @@ export function ReportsPage() {
   useEffect(() => {
     setPage(1);
   }, [filters]);
-  async function exportFile(type: string) {
+  async function exportFile(type: "pdf" | "csv" | "xlsx") {
     setExporting(type);
     setError(undefined);
     try {
@@ -123,6 +123,17 @@ export function ReportsPage() {
         description="Generate filtered reports with the historical parameters recorded for every entry."
         actions={
           <>
+            <Button
+              variant="secondary"
+              loading={exporting === "pdf"}
+              disabled={!!exporting}
+              onClick={() => {
+                void exportFile("pdf");
+              }}
+            >
+              <Download size={16} />
+              PDF
+            </Button>
             <Button
               variant="secondary"
               loading={exporting === "csv"}

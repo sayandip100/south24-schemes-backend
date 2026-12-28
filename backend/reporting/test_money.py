@@ -57,17 +57,14 @@ class MoneyReportTests(TestCase):
         answer = self.entry.values.get(field=self.amount_field)
         self.assertEqual(answer.decimal_value, Decimal("12.25"))
 
-    def test_csv_and_xlsx_include_explicit_converted_columns(self):
+    def test_csv_and_xlsx_show_crores_and_original_rupees(self):
+        expected = "0.000001225 crore (12.25 INR)"
         rows = list(csv.DictReader(io.StringIO(self.download("csv").decode("utf-8-sig"))))
-        row = next(row for row in rows if row["key"] == "amount")
-        self.assertEqual(Decimal(row["value_crore"]), Decimal("0.000001225"))
-        self.assertEqual(row["display_unit"], "INR crore")
+        row = next(row for row in rows if row["Input Parameter"] == "Amount")
+        self.assertEqual(row["Value"], expected)
         workbook = load_workbook(io.BytesIO(self.download("xlsx")))
-        sheet = workbook["Parameter values"]
-        headers = [cell.value for cell in sheet[1]]
-        row = next(row for row in list(sheet.rows)[1:] if row[headers.index("key")].value == "amount")
-        self.assertAlmostEqual(row[headers.index("value_crore")].value, 0.000001225)
-        self.assertEqual(row[headers.index("display_unit")].value, "INR crore")
+        row = next(row for row in workbook["Report"].values if row[2] == "Amount")
+        self.assertEqual(row[3], expected)
         workbook.close()
 
     def test_form_and_entry_metadata_enable_rupee_inputs_for_both_modules(self):

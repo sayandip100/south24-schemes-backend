@@ -140,12 +140,11 @@ export async function downloadReport(path: string) {
   const disposition = response.headers.get("Content-Disposition") || "";
   const utf = disposition.match(/filename\*=UTF-8''([^;]+)/i);
   const plain = disposition.match(/filename="?([^";]+)"?/i);
+  const requestedType = new URLSearchParams(path.split("?")[1]).get("file_type");
+  const extension = requestedType === "pdf" || requestedType === "csv" ? requestedType : "xlsx";
   let filename = utf
     ? decodeURIComponent(utf[1])
-    : plain?.[1] ||
-      (path.includes("file_type=csv")
-        ? "monitoring-report.csv"
-        : "monitoring-report.xlsx");
+    : plain?.[1] || `monitoring-report.${extension}`;
   filename = filename.replace(/[\\/]/g, "_");
   const url = URL.createObjectURL(blob);
   const link = document.createElement("a");
