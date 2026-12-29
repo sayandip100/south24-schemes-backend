@@ -1,7 +1,8 @@
 import csv
-from datetime import date
+from datetime import date, datetime, timezone
 from decimal import Decimal
 import io
+from unittest.mock import patch
 
 from django.test import TestCase
 from openpyxl import load_workbook
@@ -27,6 +28,8 @@ class ReportAPITests(TestCase):
         cls.work_entry = DataEntry.objects.create(unit=cls.work_unit, project=cls.project, form_version=cls.work_version,
             period=cls.period, as_of_date=date(2026, 12, 16), created_by=cls.work_officer, updated_by=cls.work_officer)
         EntryValue.objects.create(entry=cls.work_entry, field=cls.status_field, text_value="ONGOING")
+        DataEntry.objects.filter(pk=cls.entry.pk).update(created_at=datetime(2026, 12, 18, 20, tzinfo=timezone.utc))
+        DataEntry.objects.filter(pk=cls.work_entry.pk).update(created_at=datetime(2026, 12, 19, 20, tzinfo=timezone.utc))
 
     def setUp(self):
         self.client = APIClient()
@@ -171,7 +174,10 @@ class ReportAPITests(TestCase):
         self.assertTrue(data.startswith(b"\xef\xbb\xbf"))
         rows = list(csv.DictReader(io.StringIO(data.decode("utf-8-sig"))))
         self.assertEqual(len(rows), 7)
-        self.assertEqual(list(rows[0]), ["Department", "Scheme Name", "Input Parameter", "Value"])
+        self.assertEqual(list(rows[0]), ["Department", "Scheme Name", "Input Parameter", "Value", "Entered On"])
+        self.assertEqual({(row["Scheme Name"], row["Entered On"]) for row in rows}, {
+            (self.scheme.name, "2026-12-19"), (self.project.name, "2026-12-20"),
+        })
         by_label = {row["Input Parameter"]: row["Value"] for row in rows}
         self.assertTrue(by_label["Remarks"].startswith("'="))
         self.assertIn("Bengali", by_label["Remarks"])
@@ -186,13 +192,26 @@ class ReportAPITests(TestCase):
         self.assertTrue(empty.startswith(b"%PDF-"))
         self.assertGreater(len(data), len(empty))
 
+    def test_pdf_displays_first_saved_date_in_india_standard_time(self):
+        with patch("reportlab.rl_config.pageCompression", 0), patch(
+            "reporting.report_pdf.pdf_fonts", return_value=("Helvetica", False)
+        ):
+            data = self.download("pdf", "schemes/export/")
+        self.assertIn(b"Entered On", data)
+        self.assertIn(b"2026-12-19", data)
+        self.assertNotIn(b"2026-12-15", data)
+
     def test_xlsx_download_types_and_precision(self):
         data = self.download("xlsx", accept="application/vnd.openxmlformats-officedocument.spreadsheetml.sheet")
         workbook = load_workbook(io.BytesIO(data))
         self.assertEqual(workbook.sheetnames, ["Report"])
         sheet = workbook["Report"]
-        self.assertEqual([cell.value for cell in sheet[1]], ["Department", "Scheme Name", "Input Parameter", "Value"])
-        cells = {label.value: value for _, _, label, value in list(sheet.rows)[1:]}
+        self.assertEqual([cell.value for cell in sheet[1]], ["Department", "Scheme Name", "Input Parameter", "Value", "Entered On"])
+        rows = list(sheet.rows)[1:]
+        self.assertEqual({(row[1].value, row[4].value.date()) for row in rows}, {
+            (self.scheme.name, date(2026, 12, 19)), (self.project.name, date(2026, 12, 20)),
+        })
+        cells = {label.value: value for _, _, label, value, _ in rows}
         self.assertEqual(cells["Amount"].value, "0.000001225 crore (12.25 INR)")
         self.assertEqual(cells["Remarks"].data_type, "s")
         self.assertTrue(cells["Remarks"].value.startswith("="))

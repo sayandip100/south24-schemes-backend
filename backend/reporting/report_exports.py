@@ -17,7 +17,7 @@ from .report_pdf import write_pdf
 from .report_services import report_entries, report_parameters
 from .row_fields import export_cells
 
-HEADERS = ("Department", "Scheme Name", "Input Parameter", "Value")
+HEADERS = ("Department", "Scheme Name", "Input Parameter", "Value", "Entered On")
 CONTENT_TYPES = {
     "csv": "text/csv; charset=utf-8",
     "xlsx": "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet",
@@ -78,7 +78,7 @@ class SheetWriter:
         title = self.title if self.part == 1 else f"{self.title} {self.part}"
         self.sheet = self.workbook.create_sheet(title)
         self.sheet.freeze_panes = "A2"
-        for column, width in zip("ABCD", (34, 42, 50, 44)):
+        for column, width in zip("ABCDE", (34, 42, 50, 44, 16)):
             self.sheet.column_dimensions[column].width = width
         self.sheet.append([excel_cell(self.sheet, label, True) for label in self.headers])
         self.rows = 1
@@ -94,20 +94,21 @@ def report_rows(entries):
     for entry in report_entries(entries).iterator(chunk_size=200):
         department = entry.unit.department.name
         name = entry.scheme.name if entry.scheme_id else entry.project.name or "Major Works"
+        entered_on = timezone.localdate(entry.created_at, timezone.get_default_timezone())
         parameters = report_parameters(entry)
         if not parameters:
-            yield department, name, None, None
+            yield department, name, None, None, entered_on
         for parameter in parameters:
             if parameter["data_type"] == "ROWS" and parameter["value"]:
                 for label, value in export_cells(parameter["label"], parameter["row_rules"], parameter["value"]):
-                    yield department, name, label, value
+                    yield department, name, label, value, entered_on
                 continue
             value = typed_parameter(parameter)
             if parameter["value_crore"] is not None:
                 value = f'{parameter["value_crore"]} crore ({parameter["value_rupees"]} INR)'
             elif parameter["value_label"] is not None:
                 value = parameter["value_label"]
-            yield department, name, parameter["label"], value
+            yield department, name, parameter["label"], value, entered_on
 
 
 def write_csv(output, rows):

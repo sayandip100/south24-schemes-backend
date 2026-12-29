@@ -43,7 +43,7 @@ def write_pdf(output, headers, rows):
 
     document = SimpleDocTemplate(output, pagesize=landscape(A4),
                                  leftMargin=30, rightMargin=30, topMargin=58, bottomMargin=32)
-    widths = [(document.width - 12) * fraction for fraction in (.20, .23, .25, .32)]
+    widths = [(document.width - 12) * fraction for fraction in (.17, .20, .24, .28, .11)]
     padding = [
         ("VALIGN", (0, 0), (-1, -1), "TOP"),
         ("BOTTOMPADDING", (0, 0), (-1, -1), 6),
