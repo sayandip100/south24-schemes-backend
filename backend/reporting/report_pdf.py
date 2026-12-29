@@ -1,4 +1,4 @@
-"""Printable monitoring reports grouped by saved entry."""
+"""Printable monitoring reports in a continuous table."""
 
 from dataclasses import dataclass
 from datetime import date
@@ -8,7 +8,7 @@ from pathlib import Path
 from xml.sax.saxutils import escape
 
 from reportlab.lib import colors
-from reportlab.lib.pagesizes import A4
+from reportlab.lib.pagesizes import A4, landscape
 from reportlab.lib.styles import ParagraphStyle
 from reportlab.pdfbase import pdfmetrics
 from reportlab.pdfbase.ttfonts import TTFont
@@ -44,10 +44,10 @@ def write_pdf(output, sections):
     green = colors.HexColor("#2F6950")
     orange = colors.HexColor("#E87524")
     line = colors.HexColor("#E4EAE5")
-    body = ParagraphStyle("ReportBody", fontName=font, fontSize=10, leading=15, textColor=ink, shaping=shaping)
-    title = ParagraphStyle("SectionTitle", parent=body, fontSize=13, leading=19, textColor=green)
-    metadata = ParagraphStyle("SectionMetadata", parent=body, fontSize=9, leading=13, textColor=muted)
-    column = ParagraphStyle("ColumnHeading", parent=metadata, fontName="Helvetica-Bold", textColor=green, shaping=False)
+    body = ParagraphStyle("ReportBody", fontName=font, fontSize=9.5, leading=13, textColor=ink, shaping=shaping)
+    scheme = ParagraphStyle("SchemeName", parent=body, textColor=green)
+    metadata = ParagraphStyle("ReportMetadata", parent=body, textColor=muted)
+    column = ParagraphStyle("ColumnHeading", parent=body, fontName="Helvetica-Bold", textColor=colors.white, shaping=False)
 
     def cell(value, style=body):
         if value is None:
@@ -57,9 +57,9 @@ def write_pdf(output, sections):
         text = str(value).replace("\r\n", "\n").replace("\r", "\n")
         return Paragraph(escape(text).replace("\n", "<br/>"), style)
 
-    document = SimpleDocTemplate(output, pagesize=A4, title="Scheme Monitoring Report",
+    document = SimpleDocTemplate(output, pagesize=landscape(A4), title="Scheme Monitoring Report",
                                  leftMargin=36, rightMargin=36, topMargin=101, bottomMargin=50)
-    widths = [(document.width - 12) * fraction for fraction in (.58, .42)]
+    widths = [(document.width - 12) * fraction for fraction in (.17, .23, .28, .21, .11)]
 
     def draw_page(canvas, doc):
         canvas.saveState()
@@ -84,32 +84,35 @@ def write_pdf(output, sections):
         canvas.drawRightString(right, 28, f"Page {doc.page}")
         canvas.restoreState()
 
-    contents = []
+    headings = ("Department", "Scheme / Project", "Input Parameter", "Reported Value", "Entered On")
+    data = [[cell(heading, column) for heading in headings]]
+    entry_rules = []
     for section in sections:
-        data = [
-            [cell(section.name, title), ""],
-            [cell(f"Department: {section.department}", metadata), cell(f"Entered On: {section.entered_on}", metadata)],
-            [cell("Input Parameter", column), cell("Reported Value", column)],
-        ]
-        data.extend([cell(label), cell(value)] for label, value in section.values)
-        if not section.values:
-            data.append([cell("No configured parameters", metadata), ""])
-        table = LongTable(data, colWidths=widths, repeatRows=3, splitInRow=1, hAlign="LEFT", spaceAfter=17)
+        first_row = len(data)
+        department = cell(section.department, metadata)
+        name = cell(section.name, scheme)
+        entered_on = cell(section.entered_on, metadata)
+        parameters = section.values or [("No configured parameters", None)]
+        data.extend(
+            [department, name, cell(label), cell(value), entered_on] for label, value in parameters
+        )
+        if first_row > 1:
+            entry_rules.append(("LINEABOVE", (0, first_row), (-1, first_row), .8, colors.HexColor("#CBD9D0")))
+
+    if len(data) == 1:
+        contents = [cell("No reports match the selected filters.", metadata)]
+    else:
+        table = LongTable(data, colWidths=widths, repeatRows=1, splitInRow=1, hAlign="LEFT")
         table.setStyle(TableStyle([
-            ("SPAN", (0, 0), (-1, 0)),
             ("VALIGN", (0, 0), (-1, -1), "TOP"),
-            ("LEFTPADDING", (0, 0), (-1, -1), 12),
-            ("RIGHTPADDING", (0, 0), (-1, -1), 12),
-            ("TOPPADDING", (0, 0), (-1, -1), 7),
-            ("BOTTOMPADDING", (0, 0), (-1, -1), 7),
-            ("BACKGROUND", (0, 0), (-1, 1), colors.HexColor("#F0F6F2")),
-            ("BACKGROUND", (0, 2), (-1, 2), colors.HexColor("#F8FAF8")),
-            ("LINEABOVE", (0, 0), (-1, 0), 1.2, green),
-            ("LINEBELOW", (0, 2), (-1, 2), .7, line),
-            ("ROWBACKGROUNDS", (0, 3), (-1, -1), [colors.white, colors.HexColor("#F8FAF8")]),
-            ("LINEBELOW", (0, 3), (-1, -1), .4, line),
+            ("LEFTPADDING", (0, 0), (-1, -1), 9),
+            ("RIGHTPADDING", (0, 0), (-1, -1), 9),
+            ("TOPPADDING", (0, 0), (-1, -1), 6),
+            ("BOTTOMPADDING", (0, 0), (-1, -1), 6),
+            ("BACKGROUND", (0, 0), (-1, 0), green),
+            ("ROWBACKGROUNDS", (0, 1), (-1, -1), [colors.white, colors.HexColor("#F0F6F2")]),
+            ("GRID", (0, 1), (-1, -1), .4, line),
+            *entry_rules,
         ]))
-        contents.append(table)
-    if not contents:
-        contents.append(cell("No reports match the selected filters.", metadata))
+        contents = [table]
     document.build(contents, onFirstPage=draw_page, onLaterPages=draw_page)
