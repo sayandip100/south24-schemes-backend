@@ -13,7 +13,7 @@ from openpyxl.cell import WriteOnlyCell
 from openpyxl.styles import Font, PatternFill
 from rest_framework.exceptions import ValidationError
 
-from .report_pdf import write_pdf
+from .report_pdf import ReportSection, write_pdf
 from .report_services import report_entries, report_parameters
 from .row_fields import export_cells
 
@@ -90,25 +90,29 @@ class SheetWriter:
         self.rows += 1
 
 
-def report_rows(entries):
+def report_sections(entries):
     for entry in report_entries(entries).iterator(chunk_size=200):
         department = entry.unit.department.name
         name = entry.scheme.name if entry.scheme_id else entry.project.name or "Major Works"
         entered_on = timezone.localdate(entry.created_at, timezone.get_default_timezone())
-        parameters = report_parameters(entry)
-        if not parameters:
-            yield department, name, None, None, entered_on
-        for parameter in parameters:
+        values = []
+        for parameter in report_parameters(entry):
             if parameter["data_type"] == "ROWS" and parameter["value"]:
-                for label, value in export_cells(parameter["label"], parameter["row_rules"], parameter["value"]):
-                    yield department, name, label, value, entered_on
+                values.extend(export_cells(parameter["label"], parameter["row_rules"], parameter["value"]))
                 continue
             value = typed_parameter(parameter)
             if parameter["value_crore"] is not None:
                 value = f'{parameter["value_crore"]} crore ({parameter["value_rupees"]} INR)'
             elif parameter["value_label"] is not None:
                 value = parameter["value_label"]
-            yield department, name, parameter["label"], value, entered_on
+            values.append((parameter["label"], value))
+        yield ReportSection(department, name, entered_on, values)
+
+
+def report_rows(sections):
+    for section in sections:
+        for label, value in section.values or [(None, None)]:
+            yield section.department, section.name, label, value, section.entered_on
 
 
 def write_csv(output, rows):
@@ -140,13 +144,13 @@ def export_report(entries, filters):
     file_type = filters["file_type"]
     output = SpooledTemporaryFile(max_size=8 * 1024 * 1024, mode="w+b")
     try:
-        rows = report_rows(entries)
+        sections = report_sections(entries)
         if file_type == "csv":
-            write_csv(output, rows)
+            write_csv(output, report_rows(sections))
         elif file_type == "xlsx":
-            write_excel(output, rows)
+            write_excel(output, report_rows(sections))
         else:
-            write_pdf(output, HEADERS, rows)
+            write_pdf(output, sections)
         output.seek(0)
         filename = f"monitoring-report-{timezone.localtime():%Y%m%d-%H%M%S}.{file_type}"
         return FileResponse(output, as_attachment=True, filename=filename, content_type=CONTENT_TYPES[file_type])

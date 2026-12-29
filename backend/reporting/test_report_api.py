@@ -197,6 +197,10 @@ class ReportAPITests(TestCase):
             "reporting.report_pdf.pdf_fonts", return_value=("Helvetica", False)
         ):
             data = self.download("pdf", "schemes/export/")
+        self.assertIn(b"Scheme Monitoring Report", data)
+        self.assertIn(b"Input Parameter", data)
+        self.assertIn(b"Reported Value", data)
+        self.assertIn(self.scheme.name.encode("ascii"), data)
         self.assertIn(b"Entered On", data)
         self.assertIn(b"2026-12-19", data)
         self.assertNotIn(b"2026-12-15", data)
