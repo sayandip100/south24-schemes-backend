@@ -10,7 +10,7 @@ from django.http import FileResponse
 from django.utils import timezone
 from openpyxl import Workbook
 from openpyxl.cell import WriteOnlyCell
-from openpyxl.styles import Font, PatternFill
+from openpyxl.styles import Alignment, Border, Font, PatternFill, Side
 from rest_framework.exceptions import ValidationError
 
 from .report_pdf import ReportSection, write_pdf
@@ -24,6 +24,13 @@ CONTENT_TYPES = {
     "pdf": "application/pdf",
 }
 ILLEGAL_XML = re.compile(r"[\x00-\x08\x0b\x0c\x0e-\x1f\ufffe\uffff]")
+EXCEL_HEADER_FONT = Font(name="Arial", size=10, bold=True, color="FFFFFF")
+EXCEL_HEADER_FILL = PatternFill("solid", fgColor="2F6950")
+EXCEL_HEADER_BORDER = Border(bottom=Side(style="medium", color="E87524"))
+EXCEL_HEADER_ALIGNMENT = Alignment(vertical="center", indent=1)
+EXCEL_BODY_FONT = Font(name="Arial", size=10, color="26332D")
+EXCEL_BODY_ALIGNMENT = Alignment(vertical="top", wrap_text=True)
+EXCEL_BANDED_FILL = PatternFill("solid", fgColor="F0F6F2")
 
 
 def csv_cell(value):
@@ -62,8 +69,15 @@ def excel_cell(sheet, value, header=False):
     if isinstance(value, str):
         cell.data_type = "s"  # Never interpret user text as an Excel formula.
     if header:
-        cell.font = Font(name="Arial", bold=True, color="FFFFFF")
-        cell.fill = PatternFill("solid", fgColor="17365D")
+        cell.font = EXCEL_HEADER_FONT
+        cell.fill = EXCEL_HEADER_FILL
+        cell.border = EXCEL_HEADER_BORDER
+        cell.alignment = EXCEL_HEADER_ALIGNMENT
+    else:
+        cell.font = EXCEL_BODY_FONT
+        cell.alignment = EXCEL_BODY_ALIGNMENT
+        if isinstance(value, date):
+            cell.number_format = "yyyy-mm-dd"
     return cell
 
 
@@ -78,16 +92,26 @@ class SheetWriter:
         title = self.title if self.part == 1 else f"{self.title} {self.part}"
         self.sheet = self.workbook.create_sheet(title)
         self.sheet.freeze_panes = "A2"
-        for column, width in zip("ABCDE", (34, 42, 50, 44, 16)):
+        self.sheet.sheet_view.showGridLines = False
+        self.sheet.row_dimensions[1].height = 25
+        for column, width in zip("ABCDE", (31, 42, 55, 48, 17)):
             self.sheet.column_dimensions[column].width = width
         self.sheet.append([excel_cell(self.sheet, label, True) for label in self.headers])
         self.rows = 1
 
     def append(self, values):
         if self.rows >= 1048576:
+            self.set_filter_range()
             self.new_sheet()
-        self.sheet.append([excel_cell(self.sheet, value) for value in values])
+        cells = [excel_cell(self.sheet, value) for value in values]
+        if self.rows % 2:
+            for cell in cells:
+                cell.fill = EXCEL_BANDED_FILL
+        self.sheet.append(cells)
         self.rows += 1
+
+    def set_filter_range(self):
+        self.sheet.auto_filter.ref = f"A1:E{self.rows}"
 
 
 def report_sections(entries):
@@ -118,7 +142,7 @@ def report_rows(sections):
 def write_csv(output, rows):
     wrapper = io.TextIOWrapper(output, encoding="utf-8-sig", newline="")
     try:
-        writer = csv.writer(wrapper)
+        writer = csv.writer(wrapper, quoting=csv.QUOTE_ALL)
         writer.writerow(HEADERS)
         writer.writerows([csv_cell(value) for value in row] for row in rows)
         wrapper.flush()
@@ -132,6 +156,7 @@ def write_excel(output, rows):
     try:
         for row in rows:
             writer.append(row)
+        writer.set_filter_range()
         workbook.save(output)
     finally:
         for sheet in workbook.worksheets:
