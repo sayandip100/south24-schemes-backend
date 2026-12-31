@@ -52,8 +52,8 @@ class RepeatableEntryTests(TestCase):
         content = b"".join(response.streaming_content).decode("utf-8-sig")
         response.close()
         records = list(csv.DictReader(io.StringIO(content)))
-        record = next(row for row in records if "Falta" in row["Input Parameter"])
-        self.assertEqual(record["Value"], "99.0000")
+        self.assertEqual(len(records), 1)
+        self.assertIn("Block: Falta / Digitization: 99.0000", records[0]["Block and municipality digitization"])
 
     def test_duplicate_invalid_and_out_of_range_rows_are_rejected(self):
         good = {"area": "Block: Falta", "digitization": "98"}

@@ -38,6 +38,7 @@ def filtered_entries(filters, module=None):
     filters = dict(filters)
     filters.pop("page", None)
     filters.pop("file_type", None)
+    filters.pop("group_by", None)
     requested_module = filters.pop("module", None)
     if module and requested_module and module != requested_module:
         raise ValidationError({"module": "Module does not match this report endpoint."})

@@ -2,6 +2,7 @@ import csv
 from datetime import date, datetime, timezone
 from decimal import Decimal
 import io
+from zipfile import ZipFile
 from unittest.mock import patch
 
 from django.test import TestCase
@@ -173,16 +174,57 @@ class ReportAPITests(TestCase):
         data = self.download("csv", accept="text/csv")
         self.assertTrue(data.startswith(b"\xef\xbb\xbf"))
         rows = list(csv.DictReader(io.StringIO(data.decode("utf-8-sig"))))
-        self.assertEqual(len(rows), 7)
-        self.assertEqual(list(rows[0]), ["Department", "Scheme Name", "Input Parameter", "Value", "Entered On"])
-        self.assertEqual({(row["Scheme Name"], row["Entered On"]) for row in rows}, {
-            (self.scheme.name, "2026-12-19"), (self.project.name, "2026-12-20"),
-        })
-        by_label = {row["Input Parameter"]: row["Value"] for row in rows}
-        self.assertTrue(by_label["Remarks"].startswith("'="))
-        self.assertIn("Bengali", by_label["Remarks"])
-        self.assertEqual(by_label["Amount"], "0.000001225 crore (12.25 INR)")
-        self.assertEqual(by_label["Physical status"], "Work going on")
+        self.assertEqual(len(rows), 2)
+        schemes = {row["Scheme / Project"]: row for row in rows}
+        self.assertEqual(schemes[self.scheme.name]["Entered On"], "2026-12-19")
+        self.assertEqual(schemes[self.project.name]["Entered On"], "2026-12-20")
+        self.assertEqual(list(rows[0])[:3], ["Department", "Scheme / Project", "Entered On"])
+        self.assertTrue(schemes[self.scheme.name]["Remarks"].startswith("'="))
+        self.assertIn("Bengali", schemes[self.scheme.name]["Remarks"])
+        self.assertEqual(schemes[self.scheme.name]["Amount"], "0.000001225 crore (12.25 INR)")
+        self.assertEqual(schemes[self.project.name]["Physical status"], "Work going on")
+        self.assertEqual(schemes[self.project.name]["Farmers enrolled"], "")
+
+    def test_duplicate_parameter_labels_keep_distinct_columns(self):
+        FormField.objects.create(version=self.version, key="other_amount", label="Amount", data_type="INTEGER")
+        rows = list(csv.DictReader(io.StringIO(self.download("csv", "schemes/export/").decode("utf-8-sig"))))
+        self.assertEqual(rows[0]["Amount [amount]"], "0.000001225 crore (12.25 INR)")
+        self.assertIn("Amount [other_amount]", rows[0])
+
+    def test_scheme_wise_exports_separate_schemes_and_projects(self):
+        DataEntry.objects.create(unit=self.other_unit, scheme=self.other_scheme, form_version=self.other_version,
+            period=self.period, as_of_date=date(2026, 12, 15), created_by=self.admin, updated_by=self.admin)
+        params = {"group_by": "scheme"}
+        with ZipFile(io.BytesIO(self.download("csv", params=params))) as archive:
+            self.assertEqual(len(archive.namelist()), 3)
+            rows = {}
+            for filename in archive.namelist():
+                report = list(csv.DictReader(io.StringIO(archive.read(filename).decode("utf-8-sig"))))
+                self.assertEqual(len(report), 1)
+                rows[report[0]["Scheme / Project"]] = report[0]
+            self.assertEqual(set(rows), {self.scheme.name, self.other_scheme.name, self.project.name})
+            self.assertIn("Farmers enrolled", rows[self.scheme.name])
+            self.assertNotIn("Farmers enrolled", rows[self.other_scheme.name])
+            self.assertIn("Physical status", rows[self.project.name])
+
+        workbook = load_workbook(io.BytesIO(self.download("xlsx", params=params)))
+        self.assertEqual(set(workbook.sheetnames), {self.scheme.name, self.other_scheme.name, self.project.name})
+        self.assertEqual(workbook[self.scheme.name].max_row, 2)
+        self.assertEqual(workbook[self.other_scheme.name].max_row, 2)
+        workbook.close()
+
+        with patch("reportlab.rl_config.pageCompression", 0), patch(
+            "reporting.report_pdf.pdf_fonts", return_value=("Helvetica", False)
+        ):
+            pdf = self.download("pdf", params=params)
+        self.assertIn(self.scheme.name.encode("ascii"), pdf)
+        self.assertIn(self.other_scheme.name.encode("ascii"), pdf)
+        self.assertIn(self.project.name.encode("ascii"), pdf)
+
+        with ZipFile(io.BytesIO(self.download("csv", "schemes/export/", {
+            **params, "scheme_id": encrypt_id(self.scheme.pk, "scheme"),
+        }))) as archive:
+            self.assertEqual(len(archive.namelist()), 1)
 
     def test_pdf_download_respects_scope_and_filters(self):
         data = self.download("pdf", "schemes/export/", {"date_from": "2026-12-15"}, accept="application/pdf")
@@ -198,8 +240,9 @@ class ReportAPITests(TestCase):
         ):
             data = self.download("pdf", "schemes/export/")
         self.assertIn(b"Scheme Monitoring Report", data)
-        self.assertIn(b"Input Parameter", data)
-        self.assertIn(b"Reported Value", data)
+        self.assertIn(b"Farmers enrolled", data)
+        self.assertIn(b"Remarks", data)
+        self.assertNotIn(b"Reported Value", data)
         self.assertIn(self.scheme.name.encode("ascii"), data)
         self.assertIn(b"Entered On", data)
         self.assertIn(b"2026-12-19", data)
@@ -210,12 +253,14 @@ class ReportAPITests(TestCase):
         workbook = load_workbook(io.BytesIO(data))
         self.assertEqual(workbook.sheetnames, ["Report"])
         sheet = workbook["Report"]
-        self.assertEqual([cell.value for cell in sheet[1]], ["Department", "Scheme Name", "Input Parameter", "Value", "Entered On"])
-        rows = list(sheet.rows)[1:]
-        self.assertEqual({(row[1].value, row[4].value.date()) for row in rows}, {
-            (self.scheme.name, date(2026, 12, 19)), (self.project.name, date(2026, 12, 20)),
-        })
-        cells = {label.value: value for _, _, label, value, _ in rows}
+        headers = [cell.value for cell in sheet[1]]
+        self.assertEqual(headers[:3], ["Department", "Scheme / Project", "Entered On"])
+        rows = [dict(zip(headers, row)) for row in list(sheet.rows)[1:]]
+        self.assertEqual(len(rows), 2)
+        by_scheme = {row["Scheme / Project"].value: row for row in rows}
+        cells = by_scheme[self.scheme.name]
+        self.assertEqual(cells["Entered On"].value.date(), date(2026, 12, 19))
+        self.assertEqual(by_scheme[self.project.name]["Entered On"].value.date(), date(2026, 12, 20))
         self.assertEqual(cells["Amount"].value, "0.000001225 crore (12.25 INR)")
         self.assertEqual(cells["Remarks"].data_type, "s")
         self.assertTrue(cells["Remarks"].value.startswith("="))
@@ -240,8 +285,7 @@ class ReportAPITests(TestCase):
         workbook = load_workbook(io.BytesIO(self.download("xlsx", "schemes/export/")))
         sheet = workbook["Report"]
         headers = [cell.value for cell in sheet[1]]
-        row = next(row for row in list(sheet.rows)[1:] if row[headers.index("Input Parameter")].value == "Event date")
-        self.assertEqual(row[headers.index("Value")].value.date(), date(2026, 12, 10))
+        self.assertEqual(sheet.cell(2, headers.index("Event date") + 1).value.date(), date(2026, 12, 10))
         workbook.close()
 
     def test_json_pagination_and_full_export(self):
@@ -256,13 +300,13 @@ class ReportAPITests(TestCase):
         self.assertEqual(len(first["results"]), 50)
         self.assertEqual(len(self.get("schemes/", {"page": 2})["results"]), 1)
         rows = list(csv.DictReader(io.StringIO(self.download("csv", "schemes/export/").decode("utf-8-sig"))))
-        self.assertEqual(len(rows), 55)
+        self.assertEqual(len(rows), 51)
 
     def test_export_module_filter_matches_json(self):
         data = self.download("csv", "major-works/export/")
         rows = list(csv.DictReader(io.StringIO(data.decode("utf-8-sig"))))
-        self.assertEqual(len(rows), 2)
-        self.assertEqual({row["Scheme Name"] for row in rows}, {"Canal repairs"})
+        self.assertEqual(len(rows), 1)
+        self.assertEqual({row["Scheme / Project"] for row in rows}, {"Canal repairs"})
 
     def test_empty_reports(self):
         params = {"date_from": "2027-01-01"}
@@ -295,9 +339,9 @@ class ReportAPITests(TestCase):
         EntryValue.objects.filter(entry=self.entry, field=self.text_field).update(text_value="x" * 33000)
         self.get("schemes/export/", {"file_type": "xlsx"}, status=400)
         rows = list(csv.DictReader(io.StringIO(self.download("csv", "schemes/export/").decode("utf-8-sig"))))
-        self.assertEqual(len(next(row for row in rows if row["Input Parameter"] == "Remarks")["Value"]), 33000)
+        self.assertEqual(len(rows[0]["Remarks"]), 33000)
 
     def test_csv_negative_amount_display_is_formula_safe(self):
         EntryValue.objects.filter(entry=self.entry, field=self.amount_field).update(decimal_value=Decimal("-12.2500"))
         rows = list(csv.DictReader(io.StringIO(self.download("csv", "schemes/export/").decode("utf-8-sig"))))
-        self.assertEqual(next(row for row in rows if row["Input Parameter"] == "Amount")["Value"], "'-0.000001225 crore (-12.25 INR)")
+        self.assertEqual(rows[0]["Amount"], "'-0.000001225 crore (-12.25 INR)")

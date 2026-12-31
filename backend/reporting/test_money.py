@@ -60,11 +60,10 @@ class MoneyReportTests(TestCase):
     def test_csv_and_xlsx_show_crores_and_original_rupees(self):
         expected = "0.000001225 crore (12.25 INR)"
         rows = list(csv.DictReader(io.StringIO(self.download("csv").decode("utf-8-sig"))))
-        row = next(row for row in rows if row["Input Parameter"] == "Amount")
-        self.assertEqual(row["Value"], expected)
+        self.assertEqual(rows[0]["Amount"], expected)
         workbook = load_workbook(io.BytesIO(self.download("xlsx")))
-        row = next(row for row in workbook["Report"].values if row[2] == "Amount")
-        self.assertEqual(row[3], expected)
+        headings, values = list(workbook["Report"].values)
+        self.assertEqual(dict(zip(headings, values))["Amount"], expected)
         workbook.close()
 
     def test_form_and_entry_metadata_enable_rupee_inputs_for_both_modules(self):

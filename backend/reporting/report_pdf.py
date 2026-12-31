@@ -1,7 +1,5 @@
 """Printable monitoring reports in a continuous table."""
 
-from dataclasses import dataclass
-from datetime import date
 from functools import cache
 import os
 from pathlib import Path
@@ -12,15 +10,7 @@ from reportlab.lib.pagesizes import A4, landscape
 from reportlab.lib.styles import ParagraphStyle
 from reportlab.pdfbase import pdfmetrics
 from reportlab.pdfbase.ttfonts import TTFont
-from reportlab.platypus import LongTable, Paragraph, SimpleDocTemplate, TableStyle
-
-
-@dataclass(frozen=True)
-class ReportSection:
-    department: str
-    name: str
-    entered_on: date
-    values: list[tuple[str, object]]
+from reportlab.platypus import LongTable, PageBreak, Paragraph, SimpleDocTemplate, Spacer, TableStyle
 
 
 @cache
@@ -37,7 +27,7 @@ def pdf_fonts():
     return "Helvetica", False
 
 
-def write_pdf(output, sections):
+def write_pdf(output, tables):
     font, shaping = pdf_fonts()
     ink = colors.HexColor("#26332D")
     muted = colors.HexColor("#59665F")
@@ -47,7 +37,8 @@ def write_pdf(output, sections):
     body = ParagraphStyle("ReportBody", fontName=font, fontSize=9.5, leading=13, textColor=ink, shaping=shaping)
     scheme = ParagraphStyle("SchemeName", parent=body, textColor=green)
     metadata = ParagraphStyle("ReportMetadata", parent=body, textColor=muted)
-    column = ParagraphStyle("ColumnHeading", parent=body, fontName="Helvetica-Bold", textColor=colors.white, shaping=False)
+    column = ParagraphStyle("ColumnHeading", parent=body, textColor=colors.white, fontSize=9, leading=12)
+    section_heading = ParagraphStyle("SectionHeading", parent=body, textColor=green, fontSize=14, leading=17)
 
     def cell(value, style=body):
         if value is None:
@@ -59,7 +50,6 @@ def write_pdf(output, sections):
 
     document = SimpleDocTemplate(output, pagesize=landscape(A4), title="Scheme Monitoring Report",
                                  leftMargin=36, rightMargin=36, topMargin=101, bottomMargin=50)
-    widths = [(document.width - 12) * fraction for fraction in (.17, .23, .28, .21, .11)]
 
     def draw_page(canvas, doc):
         canvas.saveState()
@@ -84,35 +74,35 @@ def write_pdf(output, sections):
         canvas.drawRightString(right, 28, f"Page {doc.page}")
         canvas.restoreState()
 
-    headings = ("Department", "Scheme / Project", "Input Parameter", "Reported Value", "Entered On")
-    data = [[cell(heading, column) for heading in headings]]
-    entry_rules = []
-    for section in sections:
-        first_row = len(data)
-        department = cell(section.department, metadata)
-        name = cell(section.name, scheme)
-        entered_on = cell(section.entered_on, metadata)
-        parameters = section.values or [("No configured parameters", None)]
-        data.extend(
-            [department, name, cell(label), cell(value), entered_on] for label, value in parameters
-        )
-        if first_row > 1:
-            entry_rules.append(("LINEABOVE", (0, first_row), (-1, first_row), .8, colors.HexColor("#CBD9D0")))
-
-    if len(data) == 1:
-        contents = [cell("No reports match the selected filters.", metadata)]
-    else:
+    contents = []
+    for title, headings, rows in tables:
+        if contents:
+            contents.append(PageBreak())
+        if title:
+            contents.extend((cell(title, section_heading), Spacer(1, 8)))
+        data = [[cell(heading.replace("/", "/ ").replace("  ", " "), column) for heading in headings]]
+        for row in rows:
+            data.append([cell(value, scheme if index == 1 else metadata if index < 3 else body)
+                         for index, value in enumerate(row)])
+        available = document.width - 12
+        parameter_count = len(headings) - 3
+        if parameter_count:
+            weights = [1 + min(len(heading), 80) / 130 for heading in headings[3:]]
+            widths = [100, 124, 68] + [(available - 292) * weight / sum(weights) for weight in weights]
+        else:
+            widths = [available * fraction for fraction in (.4, .4, .2)]
         table = LongTable(data, colWidths=widths, repeatRows=1, splitInRow=1, hAlign="LEFT")
         table.setStyle(TableStyle([
             ("VALIGN", (0, 0), (-1, -1), "TOP"),
-            ("LEFTPADDING", (0, 0), (-1, -1), 9),
-            ("RIGHTPADDING", (0, 0), (-1, -1), 9),
+            ("LEFTPADDING", (0, 0), (-1, -1), 6),
+            ("RIGHTPADDING", (0, 0), (-1, -1), 6),
             ("TOPPADDING", (0, 0), (-1, -1), 6),
             ("BOTTOMPADDING", (0, 0), (-1, -1), 6),
             ("BACKGROUND", (0, 0), (-1, 0), green),
             ("ROWBACKGROUNDS", (0, 1), (-1, -1), [colors.white, colors.HexColor("#F0F6F2")]),
             ("GRID", (0, 1), (-1, -1), .4, line),
-            *entry_rules,
         ]))
-        contents = [table]
+        contents.append(table)
+    if not contents:
+        contents.append(cell("No reports match the selected filters.", metadata))
     document.build(contents, onFirstPage=draw_page, onLaterPages=draw_page)

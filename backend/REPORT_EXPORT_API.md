@@ -39,7 +39,18 @@ JSON success and error responses retain `{status_code, message, data}`. Each det
 
 Successful export responses are **binary file attachments**, not JSON envelopes. In Postman, log in using the same host and cookie jar, then use Send and Download (or save the response to a file). React should read the successful response as a Blob and use Content-Disposition for the filename; parse non-success responses as JSON. Authentication expiry and permissions still return normal JSON errors.
 
-CSV and Excel contain Department, Scheme Name, Input Parameter, Value, and Entered On. The landscape PDF presents the same information in one table, with a row for each reported parameter and column headings repeated on every page. Entered On is the date the report was first saved, in India Standard Time. Major Works uses the project name, with Major Works as the fallback for older unnamed projects. Blank answers appear as blank values. On a server that lacks a system Bengali font, set `REPORT_PDF_FONT` to a Unicode TrueType font file that covers the report language.
+Each saved report takes one row. Department, Scheme / Project and Entered On identify the row. Each applicable
+historical input parameter label is a column heading. In CSV and Excel, a combined download includes all matching
+parameter columns and leaves inapplicable cells blank. Repeatable values appear together in their parameter's cell.
+Conflicting column labels are qualified with their field keys. PDF uses landscape tables by field layout and continues
+wide tables in column groups, repeating the identifying columns. Entered On is the date the report was first saved,
+in India Standard Time. The registered project name appears for Major Works, with Major Works as the fallback for
+unnamed projects. On a server that lacks a system Bengali font, set `REPORT_PDF_FONT` to a Unicode TrueType font file.
+
+Add `group_by=scheme` to split matching reports by scheme or Major Works project while applying the same filters.
+PDF starts each group on its own page, Excel uses a separate sheet for each group, and CSV returns a ZIP
+containing a separate CSV for each group. Each group includes only its own parameter columns.
+For a single scheme in a regular CSV, filter by `scheme_id` and omit `group_by`.
 
 CSV uses UTF-8 with a BOM, quotes every field, and prefixes formula-like text with an apostrophe. The Excel report uses a single Report sheet with a frozen, filterable header and alternating row shading. It adds continuation sheets at the Excel row limit. Dates and booleans retain their types, formula-like text is literal, and numbers exceeding 15 significant digits are stored as text. Text outside Excel's supported cell limits returns 400. CSV preserves that text.
 
@@ -52,4 +63,4 @@ No new Django Admin interface is introduced. Routes live in `config/report_urls.
 
 Numeric monetary fields include `is_monetary`, `input_unit: "INR"`, `display_unit: "INR crore"` and `rupee_scale` in their form metadata. For current INR/blank-unit amount fields, `rupee_scale` is zero: submit the rupee amount as the existing answer value (for example, `"15000000"`). The data-entry screen shows `1.5` crore while the original rupee value is preserved. A field explicitly configured in lakh/crore retains its historical storage unit and precision; the React input converts rupees to that unit before submission.
 
-Saved entry answers and detailed report parameters now include exact decimal-string `value_rupees` and `value_crore`. Missing values stay null and reported zero stays zero. The original `value` and configured `unit` are unchanged. All download formats show the crore equivalent followed by the original rupee amount in the Value column. Counts, percentages, production/weight quantities and foreign-currency fields are not converted. For new dynamic monetary fields, choose DECIMAL and unit INR. No schema/data migration is needed.
+Saved entry answers and detailed report parameters now include exact decimal-string `value_rupees` and `value_crore`. Missing values stay null and reported zero stays zero. The original `value` and configured `unit` are unchanged. All download formats show the crore equivalent followed by the original rupee amount in the applicable parameter column. Counts, percentages, production/weight quantities and foreign-currency fields are not converted. For new dynamic monetary fields, choose DECIMAL and unit INR. No schema/data migration is needed.
