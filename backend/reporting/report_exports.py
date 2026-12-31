@@ -118,6 +118,8 @@ def report_sections(entries):
     for entry in report_entries(entries).iterator(chunk_size=200):
         department = entry.unit.department.name
         name = entry.scheme.name if entry.scheme_id else entry.project.name or "Major Works"
+        if entry.area:
+            name = f"{name} ({entry.area})"
         entered_on = timezone.localdate(entry.created_at, timezone.get_default_timezone())
         values = []
         for parameter in report_parameters(entry):

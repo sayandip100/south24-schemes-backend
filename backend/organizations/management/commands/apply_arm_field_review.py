@@ -7,19 +7,7 @@ from django.db import transaction
 
 from dynamic_forms.admin_services import activate_version, create_version, delete_field, reorder_fields, require_editable, save_field
 from dynamic_forms.models import FormTemplate
-
-
-BLOCKS = (
-    "Baruipur", "Basanti", "Bhangar-I", "Bhangar-II", "Bishnupur-I", "Bishnupur-II",
-    "Budge Budge-I", "Budge Budge-II", "Canning-I", "Canning-II", "Diamond Harbour-I",
-    "Diamond Harbour-II", "Falta", "Gosaba", "Jaynagar-I", "Jaynagar-II", "Kakdwip",
-    "Kulpi", "Kultali", "Magrahat-I", "Magrahat-II", "Mandirbazar", "Mathurapur-I",
-    "Mathurapur-II", "Namkhana", "Patharpratima", "Sagar", "Sonarpur", "Thakurpukur Maheshtala",
-)
-MUNICIPALITIES = (
-    "Baruipur", "Diamond Harbour", "Pujali", "Rajpur-Sonarpur",
-    "Jaynagar-Majilpur", "Budge Budge", "Maheshtala",
-)
+from organizations.reporting_areas import AREA_CHOICES, BLOCKS
 
 
 def scalar(key, label, kind="INTEGER", unit="count", required=False, options=()):
@@ -54,7 +42,6 @@ def table(key, label, identity, columns, max_rows=100, rank_by=None):
     return {"key": key, "label": label, "data_type": "ROWS", "required": False, "validation_rules": rules}
 
 
-AREA_CHOICES = [f"Block: {name}" for name in BLOCKS] + [f"Municipality: {name}" for name in MUNICIPALITIES]
 HEALTH_AREAS = ("DHHD", "South 24 Parganas")
 coverage = table("arm_area_digitization", "Block and municipality digitization", ["area"], [
     select("area", "Block or municipality", AREA_CHOICES),

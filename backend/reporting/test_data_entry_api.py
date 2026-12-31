@@ -114,6 +114,40 @@ class DataEntryAPITests(TestCase):
         self.assertEqual(report["count"], 1)
         self.assertEqual(report["results"][0]["id"], entry["id"])
 
+    def test_area_reports_are_independent_and_preserve_historical_entries(self):
+        from organizations.management.commands.apply_arm_field_review import coverage
+        from .scheme_areas import AYUSHMAN_BHARAT
+
+        self.body(self.client.post("/api/my/entries/", self.payload(area="Block: Baruipur"), format="json"), 400)
+        legacy_field = FormField.objects.create(version=self.version, **coverage)
+        historical = self.create_entry()
+        self.scheme.code = AYUSHMAN_BHARAT
+        self.scheme.save(update_fields=["code"])
+
+        form = self.body(self.client.get(f"/api/my/schemes/{self.scheme.pk}/form/"))
+        self.assertIn("Baruipur", form["area_groups"]["Block"])
+        self.assertIn("Baruipur", form["area_groups"]["Municipality"])
+        self.assertNotIn(legacy_field.pk, {field["id"] for field in form["fields"]})
+        self.body(self.client.post("/api/my/entries/", self.payload(), format="json"), 400)
+        self.body(self.client.post("/api/my/entries/", self.payload(area="Municipality: Gosaba"), format="json"), 400)
+
+        block = self.create_entry(area="Block: Baruipur")
+        municipality = self.create_entry(area="Municipality: Baruipur")
+        self.body(self.client.post("/api/my/entries/", self.payload(area=block["area"]), format="json"), 409)
+        filtered = self.body(self.client.get("/api/my/entries/", {"area": block["area"]}))
+        self.assertEqual([entry["id"] for entry in filtered["results"]], [block["id"]])
+        updated = self.body(self.client.patch(f"/api/my/entries/{municipality['id']}/", {"revision": 1}, format="json"))
+        self.assertEqual(updated["area"], "Municipality: Baruipur")
+        old_detail = self.body(self.client.get(f"/api/my/entries/{historical['id']}/"))
+        self.assertEqual(old_detail["area"], "")
+        self.assertIn(legacy_field.pk, {field["id"] for field in old_detail["form"]["fields"]})
+
+        self.client.force_authenticate(self.admin)
+        response = self.client.get("/api/admin/reports/entries/")
+        self.assertEqual(response.status_code, 200, response.content)
+        reports = response.json()["data"]["results"]
+        self.assertEqual({entry["area"] for entry in reports}, {"", block["area"], municipality["area"]})
+
     def test_wrong_scheme_or_version_is_rejected(self):
         self.body(self.client.post("/api/my/entries/", self.payload(scheme_id=self.other_scheme.pk), format="json"), 404)
         self.body(self.client.post("/api/my/entries/", self.payload(form_version_id=self.other_version.pk), format="json"), 400)

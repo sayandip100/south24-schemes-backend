@@ -7,8 +7,10 @@ from rest_framework.views import APIView
 
 from config.api import api_response
 from dynamic_forms.models import FormTemplate, FormVersion
+from organizations.reporting_areas import AREA_GROUPS
 from .models import DataEntry, MajorWorkProject, ReportingPeriod
 from .permissions import IsApplicationAdmin, IsDataEntryUser
+from .scheme_areas import AREA_SCHEME_CODES
 from .serializers import (
     EntryCreateSerializer, EntryFilterSerializer, EntryUpdateSerializer,
     PeriodCreateSerializer, PeriodSerializer, PeriodUpdateSerializer,
@@ -104,7 +106,11 @@ class AssignedSchemeFormView(UserAPIView):
         require_module(request.user, "SCHEMES")
         scheme = get_object_or_404(assigned_schemes(request.user), pk=scheme_id)
         template = get_object_or_404(FormTemplate, scheme=scheme, is_active=True)
-        return api_response("Scheme form retrieved successfully", form_definition(form_version_for(template)))
+        area_scoped = scheme.code in AREA_SCHEME_CODES
+        data = form_definition(form_version_for(template), area_scoped=area_scoped)
+        if area_scoped:
+            data["area_groups"] = AREA_GROUPS
+        return api_response("Scheme form retrieved successfully", data)
 
 
 class MajorWorksFormView(UserAPIView):
@@ -164,7 +170,7 @@ class EntryDetailView(UserAPIView):
     def get(self, request, entry_id):
         entry = get_object_or_404(user_entries(request.user), pk=entry_id)
         data = entry_data(entry)
-        data["form"] = form_definition(entry.form_version)
+        data["form"] = form_definition(entry.form_version, area_scoped=bool(entry.area))
         return api_response("Entry retrieved successfully", data)
 
     def patch(self, request, entry_id):

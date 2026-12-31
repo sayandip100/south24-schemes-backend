@@ -1,5 +1,6 @@
 from config.id_fields import EncryptedIDField
 from rest_framework import serializers
+from organizations.reporting_areas import AREA_CHOICES
 
 from .models import ReportingPeriod
 
@@ -25,6 +26,7 @@ class EntryCreateSerializer(StrictSerializer):
     form_version_id = EncryptedIDField("form_version")
     period_id = EncryptedIDField("period")
     as_of_date = serializers.DateField()
+    area = serializers.ChoiceField(choices=AREA_CHOICES, required=False)
     values = AnswerInputSerializer(many=True, allow_empty=True)
 
     def validate(self, attrs):
@@ -55,6 +57,7 @@ class EntryFilterSerializer(StrictSerializer):
     project_id = EncryptedIDField("project", required=False)
     period_id = EncryptedIDField("period", required=False)
     unit_id = EncryptedIDField("unit", required=False)
+    area = serializers.ChoiceField(choices=AREA_CHOICES, required=False)
 
 
 class PeriodCreateSerializer(StrictSerializer):

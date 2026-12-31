@@ -16,6 +16,7 @@ from .models import DataEntry, EntryValue
 from .services import Conflict
 from .money import monetary_values
 from .row_fields import format_rows
+from .scheme_areas import excluded_area_fields
 
 VALUE_COLUMNS = {
     "INTEGER": "integer_value", "DECIMAL": "decimal_value", "TEXT": "text_value",
@@ -86,7 +87,10 @@ def report_parameters(entry):
     if set(answers) - {field.pk for field in fields}:
         raise Conflict("Saved answers do not match their historical form version. Resolve the data inconsistency before reporting.")
     parameters = []
+    excluded = excluded_area_fields(entry.scheme.code) if entry.area else set()
     for field in fields:
+        if field.key in excluded:
+            continue
         answer = answers.get(field.pk)
         value = getattr(answer, VALUE_COLUMNS[field.data_type]) if answer else None
         if answer is not None and value is None:
@@ -120,7 +124,7 @@ def entry_report(entry):
         "project_id": entry.project_id, "project_reference": str(entry.project.reference_code) if entry.project_id else None,
         "period_id": entry.period_id, "period_name": entry.period.name,
         "period_start": entry.period.start_date, "period_end": entry.period.end_date,
-        "as_of_date": entry.as_of_date, "form_version_id": entry.form_version_id,
+        "as_of_date": entry.as_of_date, "area": entry.area, "form_version_id": entry.form_version_id,
         "version_number": entry.form_version.version_number, "revision": entry.revision,
         "created_by": entry.created_by_id, "created_by_username": entry.created_by.username,
         "updated_by": entry.updated_by_id, "updated_by_username": entry.updated_by.username,

@@ -16,11 +16,13 @@ from rest_framework.exceptions import APIException, NotFound, PermissionDenied, 
 
 from dynamic_forms.models import FormField, FormTemplate, FormVersion
 from organizations.models import OrganizationalUnit
+from organizations.reporting_areas import AREA_CHOICES
 from schemes.models import Scheme
 from .models import DataEntry, EntryValue, MajorWorkProject, ReportingPeriod
 
 from .money import monetary_metadata, monetary_values
 from .row_fields import format_rows, row_columns, validate_row_schema, validate_rows
+from .scheme_areas import AREA_SCHEME_CODES, excluded_area_fields
 
 logger = logging.getLogger(__name__)
 
@@ -101,7 +103,7 @@ def invalidate_form_fields(version, previous_key):
     transaction.on_commit(evict)
 
 
-def form_definition(version):
+def form_definition(version, *, area_scoped=False):
     # Check access before calling. Cache only shared field metadata, never answers.
     key = form_fields_cache_key(version)
     fields = None
@@ -121,13 +123,14 @@ def form_definition(version):
     can_create = version.status == "ACTIVE" and version.template.is_active
     if can_create and version.template.scheme_id:
         can_create = version.template.scheme.is_active and version.template.scheme.department.is_active
+    excluded = excluded_area_fields(version.template.scheme.code) if area_scoped else set()
     return {
         "template_id": version.template_id, "name": version.template.name,
         "kind": version.template.kind, "scheme_id": version.template.scheme_id,
         "form_version_id": version.pk, "version_number": version.version_number,
         "status": version.status,
         "can_create_entries": can_create,
-        "fields": [{**field, **monetary_metadata(field)} for field in fields],
+        "fields": [{**field, **monetary_metadata(field)} for field in fields if field["key"] not in excluded],
     }
 
 
@@ -152,7 +155,7 @@ def entry_data(entry):
     return {
         "id": entry.pk, "unit_id": entry.unit_id, "scheme_id": entry.scheme_id,
         "project_id": entry.project_id, "form_version_id": entry.form_version_id,
-        "period_id": entry.period_id, "as_of_date": entry.as_of_date,
+        "period_id": entry.period_id, "as_of_date": entry.as_of_date, "area": entry.area,
         "revision": entry.revision, "created_by": entry.created_by_id,
         "updated_by": entry.updated_by_id, "created_at": entry.created_at,
         "updated_at": entry.updated_at, "values": sorted(answers, key=lambda item: item["field_id"]),
@@ -277,8 +280,8 @@ def typed_value(field, value):
     return {column: value}
 
 
-def validated_answers(version, incoming, existing=None):
-    fields = {field.pk: field for field in version.fields.all()}
+def validated_answers(version, incoming, existing=None, *, excluded_fields=()):
+    fields = {field.pk: field for field in version.fields.all() if field.key not in excluded_fields}
     if not fields:
         raise Conflict("The form has no configured fields.")
     merged = dict(existing or {})
@@ -330,7 +333,8 @@ def save_entry(user, payload, entry_id=None):
         with transaction.atomic():
             if entry_id is None:
                 entry = prepare_new_entry(user, payload)
-                answers = validated_answers(entry.form_version, payload["values"])
+                incoming = payload["values"]
+                existing = None
             else:
                 entry = get_object_or_404(user_entries(user).select_for_update(of=("self",)), pk=entry_id)
                 if payload["revision"] != entry.revision:
@@ -344,7 +348,11 @@ def save_entry(user, payload, entry_id=None):
                 if entry.project_id and not entry.project.is_active:
                     raise Conflict("This project is inactive.")
                 existing = {item["field_id"]: item["value"] for item in entry_data(entry)["values"]}
-                answers = validated_answers(entry.form_version, payload.get("values", []), existing)
+                incoming = payload.get("values", [])
+            answers = validated_answers(
+                entry.form_version, incoming, existing,
+                excluded_fields=excluded_area_fields(entry.scheme.code) if entry.area else (),
+            )
             # Serialize saves against period closing.
             period = ReportingPeriod.objects.select_for_update().get(pk=entry.period_id)
             check_period(period, entry.as_of_date)
@@ -358,7 +366,7 @@ def save_entry(user, payload, entry_id=None):
     except IntegrityError as exc:
         name = getattr(getattr(exc.__cause__, "diag", None), "constraint_name", "")
         if name in {"unique_scheme_entry_per_period", "unique_project_entry_per_period"} or "UNIQUE constraint failed: reporting_dataentry." in str(exc):
-            raise Conflict("An entry already exists for this unit/scheme or project and period. Update that entry instead.") from exc
+            raise Conflict("An entry already exists for this reporting scope and period. Update that entry instead.") from exc
         raise
 
 
@@ -392,8 +400,14 @@ def prepare_new_entry(user, payload):
             raise Conflict("The scheme configuration changed. Reload your assigned schemes before saving.")
     if not template.is_active or version.status != "ACTIVE":
         raise Conflict("Activate this form configuration before creating entries.")
+    area = payload.get("area", "")
+    if scheme and scheme.code in AREA_SCHEME_CODES:
+        if area not in AREA_CHOICES:
+            raise ValidationError({"area": "Select a block or municipality for this scheme."})
+    elif area:
+        raise ValidationError({"area": "This report does not accept a block or municipality."})
     period = get_object_or_404(ReportingPeriod, pk=payload["period_id"])
     return DataEntry(
         unit=unit, scheme=scheme, project=project, form_version=version,
-        period=period, as_of_date=payload["as_of_date"], created_by=user, updated_by=user,
+        period=period, as_of_date=payload["as_of_date"], area=area, created_by=user, updated_by=user,
     )

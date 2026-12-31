@@ -96,6 +96,7 @@ class DataEntry(models.Model):
     )
 
     as_of_date = models.DateField()
+    area = models.CharField(max_length=80, blank=True, default="")
 
     created_by = models.ForeignKey(
         settings.AUTH_USER_MODEL,
@@ -138,7 +139,7 @@ class DataEntry(models.Model):
                 name="entry_has_scheme_or_project",
             ),
             models.UniqueConstraint(
-                fields=["unit", "scheme", "period"],
+                fields=["unit", "scheme", "period", "area"],
                 condition=models.Q(scheme__isnull=False),
                 name="unique_scheme_entry_per_period",
             ),
@@ -146,6 +147,10 @@ class DataEntry(models.Model):
                 fields=["project", "period"],
                 condition=models.Q(project__isnull=False),
                 name="unique_project_entry_per_period",
+            ),
+            models.CheckConstraint(
+                condition=models.Q(project__isnull=True) | models.Q(area=""),
+                name="entry_area_only_for_schemes",
             ),
         ]
 
